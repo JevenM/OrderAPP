@@ -16,9 +16,11 @@ import { ModuleFlagsProvider, useModuleFlags } from './store/moduleFlags'
 import { UnreadProvider, useUnread } from './store/unread'
 import { MembersProvider, useMembers } from './store/members'
 import { FriendsProvider, useFriends } from './store/friends'
+import { LocationSettingsProvider, useLocationSettings } from './store/locationSettings'
 import { pushDueMealReports } from './lib/mealReportNotify'
 import FeedNotifyPanel from './components/FeedNotifyPanel'
 import TogetherStatus from './components/TogetherStatus'
+import LoginLocationCapture from './components/LoginLocationCapture'
 import ActivityTracker from './components/ActivityTracker'
 import { ChangelogProvider, useChangelog } from './store/changelog'
 import type { Role } from './lib/types'
@@ -51,6 +53,8 @@ const AdminMeals = lazy(() => import('./pages/AdminMeals'))
 const AdminActivity = lazy(() => import('./pages/AdminActivity'))
 const AdminDishes = lazy(() => import('./pages/AdminDishes'))
 const AdminMembers = lazy(() => import('./pages/AdminMembers'))
+const AdminLocationVisibility = lazy(() => import('./pages/AdminLocationVisibility'))
+const LocationTrackPage = lazy(() => import('./pages/LocationTrackPage'))
 
 /** 切页时的占位：保持与页面同宽的内容区，避免导航栏跳动；骨架带扫光，切页不闪白 */
 function PageFallback() {
@@ -189,7 +193,9 @@ function Shell() {
     <UnreadProvider enabled={true}>
       <MembersProvider enabled={isAdmin}>
         <FriendsProvider>
+          <LocationSettingsProvider>
           <MealReportAutoPush />
+          <LoginLocationCapture />
           <IncomingOrderNotify />
           <ActivityTracker />
           <Routes>
@@ -203,6 +209,7 @@ function Shell() {
               <Route path="/meals" element={<Navigate to="/dining?tab=meals" replace />} />
               <Route path="/feed" element={role === 'her' ? <Navigate to="/dining?tab=feed" replace /> : <FeedPage />} />
               {ENABLE_FRIENDS && <Route path="/couple" element={<CouplePage />} />}
+              <Route path="/location-track" element={<LocationTrackPage />} />
               {isEnabled('about') && <Route path="/about" element={<AboutPage />} />}
               {isAdmin && <Route path="/admin" element={<AdminHome />} />}
               {isAdmin && <Route path="/admin/friendships" element={<AdminFriendships />} />}
@@ -220,9 +227,11 @@ function Shell() {
               {isAdmin && <Route path="/admin/activity" element={<AdminActivity />} />}
               {isAdmin && <Route path="/admin/dishes" element={<AdminDishes />} />}
               {isAdmin && <Route path="/admin/members" element={<AdminMembers />} />}
+              {isAdmin && <Route path="/admin/location-visibility" element={<AdminLocationVisibility />} />}
               <Route path="*" element={<Navigate to={HOME[role]} replace />} />
             </Route>
           </Routes>
+          </LocationSettingsProvider>
         </FriendsProvider>
       </MembersProvider>
     </UnreadProvider>
@@ -271,6 +280,7 @@ function Layout() {
   const unread = useUnread()
   const { open: openChangelog } = useChangelog()
   const { isEnabled } = useModuleFlags()
+  const { canViewTrack } = useLocationSettings()
   const toast = useToast()
   const [menu, setMenu] = useState<'member' | 'more' | 'feed' | null>(null)
   const [profileOpen, setProfileOpen] = useState(false)
@@ -308,6 +318,8 @@ function Layout() {
       ? [
           { to: '/dining', label: '干饭' },
           ...(ENABLE_FRIENDS ? [{ to: '/couple', label: '互动' }] : []),
+          // 管理员按情侣对开启单向可见后，被授权方才多一个「轨迹」tab
+          ...(canViewTrack ? [{ to: '/location-track', label: '轨迹' }] : []),
         ]
       : [
           { to: '/admin/orders', label: '订单', badge: unread.orders },

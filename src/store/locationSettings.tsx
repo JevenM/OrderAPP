@@ -1,0 +1,97 @@
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { getPairLocationSettings, type PairLocationSettings } from '../lib/db'
+import { canViewPartnerTrack } from '../lib/locationVisibility'
+import { POLL, useRealtime } from '../lib/realtime'
+import { useToast } from '../components/Toast'
+import { useFriends } from './friends'
+import { useSession } from './session'
+
+interface LocationSettingsValue {
+  /** 排序无关的 [本人, 对方]，供 realtime 的 belongsToPair 使用 */
+  pair: readonly [string, string] | null
+  partnerId: string | null
+  settings: PairLocationSettings | null
+  /** 当前登录者是否被授权查看对方当天轨迹 */
+  canViewTrack: boolean
+  loading: boolean
+  reload: () => void
+}
+
+const LocationSettingsContext = createContext<LocationSettingsValue | null>(null)
+
+/** 共享一份情侣对位置配置：顶栏同在检测、底栏轨迹入口、轨迹页都从这里取，避免三处重复订阅 */
+export function LocationSettingsProvider({ children }: { children: ReactNode }) {
+  const { memberId, role } = useSession()
+  const { friends } = useFriends()
+  const toast = useToast()
+  const [settings, setSettings] = useState<PairLocationSettings | null>(null)
+  const [loading, setLoading] = useState(false)
+  const lastToastRef = useRef(0)
+
+  const partnerId = useMemo(
+    () => friends.find((f) => f.memberId !== '__admin__' && f.memberId !== memberId)?.memberId ?? null,
+    [friends, memberId]
+  )
+  const pair = useMemo(
+    () => (memberId && partnerId ? ([memberId, partnerId] as const) : null),
+    [memberId, partnerId]
+  )
+
+  const reload = useCallback(() => {
+    if (!memberId || !partnerId || role !== 'her') {
+      setSettings(null)
+      setLoading(false)
+      return
+    }
+    setLoading(true)
+    void getPairLocationSettings(memberId, partnerId)
+      .then(setSettings)
+      .catch(() => setSettings(null))
+      .finally(() => setLoading(false))
+  }, [memberId, partnerId, role])
+
+  useEffect(() => { reload() }, [reload])
+
+  // 配置表带 member_a/member_b，必须传 pair：postgres_changes 是按表广播的，
+  // 不传就会把别对情侣的开关状态写进本地 state。
+  useRealtime(
+    'pair-location-visibility',
+    [{ table: 'couple_location_visibility', on: () => reload() }],
+    // 同在邀请靠这张表驱动 B 的红心跳动；realtime 被网络拦截时 10s 兜底，
+    // 用 cool(120s) 会让 B 等两分钟才看到邀请，体验不可接受。
+    { enabled: Boolean(pair), pair, pollMs: POLL.hot, onPoll: reload }
+  )
+
+  const canViewTrack = canViewPartnerTrack(settings, memberId ?? '')
+
+  // 对方新登录时轻提醒一次；同样限定情侣对 + owner，不刷别对情侣的屏
+  useRealtime(
+    'pair-login-location-notify',
+    [{
+      table: 'couple_login_locations',
+      event: 'INSERT',
+      on: (payload) => {
+        const row = payload.new as { owner_id?: string } | null
+        if (!row?.owner_id || row.owner_id !== partnerId) return
+        const now = Date.now()
+        if (now - lastToastRef.current < 30_000) return
+        lastToastRef.current = now
+        toast.show('🗺️ TA 更新了今日位置轨迹')
+      },
+    }],
+    { enabled: Boolean(pair && canViewTrack), pair }
+  )
+
+  const value = useMemo<LocationSettingsValue>(
+    () => ({ pair, partnerId, settings, canViewTrack, loading, reload }),
+    [pair, partnerId, settings, canViewTrack, loading, reload]
+  )
+
+  return <LocationSettingsContext.Provider value={value}>{children}</LocationSettingsContext.Provider>
+}
+
+export function useLocationSettings(): LocationSettingsValue {
+  const ctx = useContext(LocationSettingsContext)
+  if (!ctx) throw new Error('useLocationSettings 必须在 LocationSettingsProvider 内使用')
+  return ctx
+}

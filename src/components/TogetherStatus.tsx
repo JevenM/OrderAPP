@@ -1,65 +1,108 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { clearTogetherLocation, listTogetherLocations, notifyTogetherRequest, upsertTogetherLocation, type TogetherLocationRow } from '../lib/db'
+import {
+  acceptTogetherRequest,
+  clearTogetherLocation,
+  clearTogetherSession,
+  listTogetherLocations,
+  setTogetherRequest,
+  upsertTogetherLocation,
+  type TogetherLocationRow,
+} from '../lib/db'
+import { distanceMeters } from '../lib/geo'
+import {
+  isTogetherSessionActive,
+  resolveTogetherPhase,
+  TOGETHER_NEAR_METERS,
+  TOGETHER_REQUEST_TTL,
+  TOGETHER_SESSION_TTL,
+} from '../lib/locationVisibility'
 import { useRealtime } from '../lib/realtime'
-import { useToast } from './Toast'
-import { useFriends } from '../store/friends'
+import { useLocationSettings } from '../store/locationSettings'
 import { useSession } from '../store/session'
+import { useToast } from './Toast'
 
-const EARTH_METERS = 6_371_000
-
-function distanceMeters(a: TogetherLocationRow, b: TogetherLocationRow): number {
-  const radians = Math.PI / 180
-  const lat1 = a.latitude * radians
-  const lat2 = b.latitude * radians
-  const deltaLat = (b.latitude - a.latitude) * radians
-  const deltaLon = (b.longitude - a.longitude) * radians
-  const term = Math.sin(deltaLat / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin(deltaLon / 2) ** 2
-  return EARTH_METERS * 2 * Math.atan2(Math.sqrt(term), Math.sqrt(1 - term))
-}
-
+/**
+ * 顶栏同在检测（完全对称的双向确认）：
+ * 任一方点红心 → 落 pending，自己显示「已点 · 等 TA 也点」，对方红心变红持续跳动；
+ * 对方也点自己的红心 → 落 accepted，「两个人都点了」才算确认完成，双方同时显示距离。
+ * pending 阶段绝不提前泄露距离；accepted 后双端位置保活，避免距离无故消失。
+ */
 export default function TogetherStatus() {
   const toast = useToast()
-  const { memberId, memberName, role } = useSession()
-  const { friends } = useFriends()
-  const friendId = friends.find((friend) => friend.memberId !== '__admin__')?.memberId ?? null
-  const [sharing, setSharing] = useState(false)
+  const { memberId, role } = useSession()
+  const { pair, partnerId, settings } = useLocationSettings()
   const [locations, setLocations] = useState<TogetherLocationRow[]>([])
-  /** 位置是否仍在有效期：只在真正跨越过期边界时更新，避免每 5 秒整组件重渲染 */
+  /** 位置是否仍在 2 分钟有效期：只在跨边界时更新，避免每 5 秒重渲染整组件 */
   const [valid, setValid] = useState(false)
+  /** 会话阶段判定用的时间戳，只在活跃期间每 5 秒推进一次 */
+  const [now, setNow] = useState(() => Date.now())
   const locationsRef = useRef<TogetherLocationRow[]>([])
   const watchIdRef = useRef<number | null>(null)
+  /** 最后一次定位坐标：accepted 后用它定期续期，避免静止时 watchPosition 不回调导致距离消失 */
+  const lastCoordsRef = useRef<{ latitude: number; longitude: number; accuracy: number } | null>(null)
   const sharingRef = useRef(false)
+  const clearingRef = useRef(false)
 
   const load = useCallback(async () => {
-    if (!memberId || !friendId) {
+    if (!memberId || !partnerId) {
       locationsRef.current = []
       setLocations([])
       return
     }
     try {
-      const rows = await listTogetherLocations([memberId, friendId])
+      const rows = await listTogetherLocations([memberId, partnerId])
       locationsRef.current = rows
       setLocations(rows)
     } catch {
-      // Location migration may not be applied yet.
+      // 迁移未执行时静默降级，不影响顶栏其他功能
     }
-  }, [memberId, friendId])
+  }, [memberId, partnerId])
+
+  useEffect(() => { void load() }, [load])
+
+  const phase = resolveTogetherPhase(settings, memberId ?? '', now)
+  const sessionActive = isTogetherSessionActive(settings, now)
+  /** 过期但库里还是 pending/accepted 时，惰性清一次，避免红心一直跳 */
+  const sessionExpired = Boolean(
+    settings && settings.together_state !== 'idle' &&
+    (!settings.together_expires_at || Date.parse(settings.together_expires_at) <= now)
+  )
 
   useEffect(() => {
-    void load()
-  }, [load])
+    if (phase === 'idle') return
+    const timer = window.setInterval(() => setNow(Date.now()), 5_000)
+    return () => window.clearInterval(timer)
+  }, [phase])
 
-  // 位置有效期检查：只在共享开启时跑，且仅在「有效/失效」状态真的翻转时才 setState。
-  // 之前每 5 秒 setNow 会让整组件（含 realtime 订阅闭包）跟着重渲染，非共享时更是纯空跑。
   useEffect(() => {
-    if (!sharing) {
+    if (!sessionExpired || !memberId || !partnerId || clearingRef.current) return
+    clearingRef.current = true
+    void clearTogetherSession(memberId, partnerId).catch(() => {}).finally(() => { clearingRef.current = false })
+  }, [sessionExpired, memberId, partnerId])
+
+  // 双端都点了之后，用最后一次坐标定期续期：静止时 watchPosition 可能不再回调，
+  // 而库里位置 2 分钟就过期，不续期会让「已显示的距离」无故消失。
+  useEffect(() => {
+    if (!sessionActive || !memberId) return
+    const renew = () => {
+      const c = lastCoordsRef.current
+      if (!c) return
+      void upsertTogetherLocation({ member_id: memberId, ...c }).catch(() => {})
+    }
+    const timer = window.setInterval(renew, 60_000)
+    return () => window.clearInterval(timer)
+  }, [sessionActive, memberId])
+
+  // 位置有效期检查：只在会话已接受时跑，且仅在「有效/失效」真的翻转时才 setState
+  useEffect(() => {
+    if (!sessionActive) {
       setValid(false)
       return
     }
     const check = () => {
       const rows = locationsRef.current
       const mine = rows.find((r) => r.member_id === memberId)
-      const peer = rows.find((r) => r.member_id === friendId)
+      const peer = rows.find((r) => r.member_id === partnerId)
       const t = Date.now()
       const next = Boolean(mine && peer && Date.parse(mine.expires_at) > t && Date.parse(peer.expires_at) > t)
       setValid((prev) => (prev === next ? prev : next))
@@ -67,54 +110,58 @@ export default function TogetherStatus() {
     check()
     const timer = window.setInterval(check, 5_000)
     return () => window.clearInterval(timer)
-  }, [sharing, memberId, friendId])
+  }, [sessionActive, memberId, partnerId])
 
-  useRealtime('together-locations', [{ table: 'together_locations', on: () => void load() }], {
-    enabled: Boolean(memberId && friendId),
-    pollMs: 15_000,
-    onPoll: () => void load(),
-  })
+  // together_locations 没有 member_a/member_b，belongsToPair 无法过滤：
+  // 传 pair 让订阅只落在当前对频道，同时在回调里按 member_id 白名单再兜一层。
+  useRealtime(
+    'together-locations',
+    [{
+      table: 'together_locations',
+      on: (payload) => {
+        const row = (payload.new ?? payload.old) as { member_id?: string } | null
+        if (row?.member_id && row.member_id !== memberId && row.member_id !== partnerId) return
+        void load()
+      },
+    }],
+    { enabled: Boolean(memberId && partnerId), pair, pollMs: 15_000, onPoll: () => void load() }
+  )
 
   useEffect(() => () => {
     if (watchIdRef.current !== null) navigator.geolocation?.clearWatch(watchIdRef.current)
     if (memberId && sharingRef.current) void clearTogetherLocation(memberId).catch(() => {})
-  }, [memberId])
+    if (memberId && partnerId) void clearTogetherSession(memberId, partnerId).catch(() => {})
+  }, [memberId, partnerId])
 
   const myLocation = locations.find((location) => location.member_id === memberId)
-  const peerLocation = locations.find((location) => location.member_id === friendId)
-  const locationsValid = Boolean(sharing && valid && myLocation && peerLocation)
-  const distance = locationsValid && myLocation && peerLocation ? distanceMeters(myLocation, peerLocation) : null
-  const together = distance !== null && distance < 1_000
+  const peerLocation = locations.find((location) => location.member_id === partnerId)
+  const showDistance = sessionActive && valid && Boolean(myLocation && peerLocation)
+  const distance = showDistance && myLocation && peerLocation ? distanceMeters(myLocation, peerLocation) : null
+  const together = distance !== null && distance < TOGETHER_NEAR_METERS
   const distanceLabel = distance === null ? null : `${(distance / 1_000).toFixed(2)} km`
 
-  const stopSharing = async () => {
+  const stopWatch = () => {
     if (watchIdRef.current !== null) navigator.geolocation.clearWatch(watchIdRef.current)
     watchIdRef.current = null
     sharingRef.current = false
-    setSharing(false)
-    if (memberId) await clearTogetherLocation(memberId).catch(() => {})
-    await load()
   }
 
-  const startSharing = () => {
-    if (!memberId || !friendId) return toast.show('先添加好友，再开启同在检测', 'err')
-    if (!window.isSecureContext || !navigator.geolocation) return toast.show('定位需要 HTTPS 环境和浏览器定位支持', 'err')
+  const startWatch = () => {
+    if (!memberId || !window.isSecureContext || !navigator.geolocation) return
+    stopWatch() // 对方结束会话后再点会走新的开启流程，避免重复挂 watch
     sharingRef.current = true
-    setSharing(true)
-    // 提醒对方：请求 TA 也打开同在检测（铃铛消息 + 弹提醒，失败不影响开启）
-    void notifyTogetherRequest(friendId, memberName || '对方').catch(() => {})
+    const push = (coords: { latitude: number; longitude: number; accuracy: number }) => {
+      lastCoordsRef.current = { ...coords }
+      void upsertTogetherLocation({ member_id: memberId, ...coords })
+        .then(load)
+        .catch(() => toast.show('位置同步失败，请确认已应用数据库迁移', 'err'))
+    }
     const id = navigator.geolocation.watchPosition(
-      ({ coords }) => {
-        void upsertTogetherLocation({
-          member_id: memberId,
-          latitude: coords.latitude,
-          longitude: coords.longitude,
-          accuracy: coords.accuracy,
-        }).then(load).catch(() => toast.show('位置同步失败，请确认已应用数据库迁移', 'err'))
-      },
+      ({ coords }) => push({ latitude: coords.latitude, longitude: coords.longitude, accuracy: coords.accuracy }),
       () => {
-        sharingRef.current = false
-        setSharing(false)
+        stopWatch()
+        // 定位失败就撤掉会话，别让对方红心跳着却永远等不到距离
+        if (memberId && partnerId) void clearTogetherSession(memberId, partnerId).catch(() => {})
         toast.show('定位未获授权，请在浏览器设置中允许位置权限', 'err')
       },
       { enableHighAccuracy: true, maximumAge: 15_000, timeout: 10_000 }
@@ -122,30 +169,75 @@ export default function TogetherStatus() {
     watchIdRef.current = id
   }
 
+  const stopSharing = async () => {
+    stopWatch()
+    setValid(false)
+    if (memberId) await clearTogetherLocation(memberId).catch(() => {})
+    if (memberId && partnerId) await clearTogetherSession(memberId, partnerId).catch(() => {})
+    await load()
+  }
+
+  /** 点红心 = 「我已准备好同在」；先点的一方落 pending，后点的一方落 accepted */
+  const joinSharing = () => {
+    if (!memberId || !partnerId) return toast.show('先添加好友，再开启同在检测', 'err')
+    if (!window.isSecureContext || !navigator.geolocation) return toast.show('定位需要 HTTPS 环境和浏览器定位支持', 'err')
+    startWatch()
+    const alreadyPending = phase === 'pending-theirs'
+    const action = alreadyPending
+      ? acceptTogetherRequest(memberId, partnerId, TOGETHER_SESSION_TTL)
+      : setTogetherRequest(memberId, partnerId, memberId, TOGETHER_REQUEST_TTL)
+    void action.then(load).catch(() => toast.show('同在检测开启失败，请稍后再试', 'err'))
+  }
+
+  const onClick = () => {
+    if (phase === 'idle' || phase === 'pending-theirs') joinSharing()
+    else void stopSharing()
+  }
+
   const status = useMemo(() => {
-    if (together) return '在一起'
-    if (distance !== null) return '远'
-    if (sharing) return '等Ta开启'
+    if (phase === 'pending-theirs') return 'TA 已点 · 点此一起同在'
+    if (phase === 'pending-mine') return '已点 · 等 TA 也点'
+    if (phase === 'accepted') {
+      if (distance !== null) return together ? '在一起' : '相距'
+      return '等待定位…'
+    }
     return '开启同在检测'
-  }, [together, distance, sharing])
+  }, [phase, distance, together])
 
   if (role !== 'her' || !memberId) return null
 
+  const heartClass =
+    phase === 'pending-theirs'
+      ? 'text-rose-500 animate-heartbeat'
+      : phase === 'pending-mine'
+        ? 'text-rose-300 animate-pulse'
+        : phase === 'accepted'
+          ? distance !== null ? 'text-rose-500 animate-heart' : 'text-rose-300 animate-pulse'
+          : 'grayscale opacity-50'
+  const buttonClass =
+    phase === 'pending-theirs'
+      ? 'bg-rose-50 text-rose-600'
+      : phase === 'accepted' && distance !== null
+        ? 'bg-brand-50 text-brand-600'
+        : phase === 'idle'
+          ? 'bg-slate-50 text-slate-400'
+          : 'bg-rose-50 text-rose-500'
+
   return (
     <button
-      className={`flex items-center gap-1 rounded-full px-2 py-1 text-[11px] transition ${
-        together ? 'bg-brand-50 text-brand-600' : sharing ? 'bg-brand-50 text-brand-500' : 'bg-slate-50 text-slate-400'
-      }`}
-      title={sharing ? '点击停止位置共享' : '点击开启位置共享；双方都开启且相距小于 1 公里时点亮'}
-      onClick={() => void (sharing ? stopSharing() : startSharing())}
+      className={`flex items-center gap-1 rounded-full px-2 py-1 text-[11px] transition ${buttonClass}`}
+      title={
+        phase === 'pending-theirs'
+          ? '对方已点，你也点一下红心；两个人都点后双方开始显示距离'
+          : phase === 'pending-mine'
+            ? '你已点，等对方也点；点击可取消'
+            : phase === 'accepted'
+              ? '双方都已点，正在显示距离；点击结束'
+              : '点一下表示你也想同在，等对方也点后双方显示距离'
+      }
+      onClick={onClick}
     >
-      <span
-        className={`text-base leading-none ${
-          together ? 'animate-heart' : sharing ? 'animate-pulse' : 'grayscale opacity-50'
-        }`}
-      >
-        💕
-      </span>
+      <span className={`text-base leading-none ${heartClass}`}>💕</span>
       <span>{status}{distanceLabel ? ` · ${distanceLabel}` : ''}</span>
     </button>
   )

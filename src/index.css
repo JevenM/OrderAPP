@@ -861,6 +861,21 @@ html.dark .glass-solid {
   .skeleton-fade {
     animation: none !important;
   }
+  /* 同在邀请的红心是「对方请求我」的唯一提示，减弱动效时保留缓慢透明度呼吸，
+     不做缩放/位移（尊重晕动场景），否则 B 完全感知不到邀请。 */
+  .animate-heartbeat {
+    animation: heartbeat-gentle 2.4s ease-in-out infinite !important;
+  }
+}
+
+@keyframes heartbeat-gentle {
+  0%,
+  100% {
+    opacity: 0.55;
+  }
+  50% {
+    opacity: 1;
+  }
 }
 
 @keyframes skeleton-breathe {

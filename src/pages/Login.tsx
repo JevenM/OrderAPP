@@ -126,6 +126,8 @@ export default function Login() {
 
       <p className="px-2 text-center text-2xs leading-relaxed text-slate-400">
         手机浏览器打开后，用「添加到主屏幕」即可像 APP 一样使用。
+        <br />
+        登录时会自动采集当前位置用于同在检测与当天轨迹，仅情侣双方按授权可见；拒绝浏览器定位权限即不记录。
       </p>
     </div>
   )

@@ -69,6 +69,8 @@ export default {
         },
         float: { '0%,100%': { transform: 'translateY(0)' }, '50%': { transform: 'translateY(-6px)' } },
         heart: { '0%': { transform: 'scale(1)' }, '45%': { transform: 'scale(1.35)' }, '100%': { transform: 'scale(1)' } },
+        // 收到同在邀请时红心持续跳动，直到对方点顶栏接受
+        heartbeat: { '0%,100%': { transform: 'scale(1)' }, '30%': { transform: 'scale(1.18)' }, '60%': { transform: 'scale(1)' } },
         confetti: {
           '0%': { transform: 'translateY(-12vh) rotate(0deg)', opacity: '1' },
           '85%': { opacity: '1' },
@@ -97,6 +99,7 @@ export default {
         'pop-in': 'pop-in .26s cubic-bezier(.22,1,.36,1) both',
         float: 'float 3.6s ease-in-out infinite',
         heart: 'heart .45s ease-out',
+        heartbeat: 'heartbeat 1.1s ease-in-out infinite',
         confetti: 'confetti 2.8s linear forwards',
         shimmer: 'shimmer 1.6s linear infinite',
         wiggle: 'wiggle .5s ease-in-out',

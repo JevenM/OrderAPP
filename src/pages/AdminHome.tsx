@@ -19,6 +19,7 @@ const COUPLE_LINKS: AdminLink[] = [
   { to: '/admin/couple-questions', emoji: '❓', title: '同步抉择题库', desc: '维护轻松版 / 走心版 / 深度版题目' },
   { to: '/admin/friendships', emoji: '🤝', title: '好友关系管理', desc: '配对与解除成员好友关系' },
   { to: '/admin/modules', emoji: '🧩', title: '模块管理', desc: '控制普通用户可见可用的互动模块与入口', badge: '全局 · 按成员' },
+  { to: '/admin/location-visibility', emoji: '🗺️', title: '位置通知可见设置', desc: '按情侣对配置当天轨迹的单向可见', badge: '双向独立' },
 ]
 
 function LinkCard({ link }: { link: AdminLink }) {

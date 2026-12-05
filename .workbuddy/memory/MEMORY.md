@@ -5,6 +5,7 @@
 - `couple_*` 表用排序复合主键 `(member_a, member_b)` 隔离；`meals` / `posts` / `orders` 没有情侣对字段，唯一归属依据是 `member_id`，必须限定到当前绑定两人。
 - 任何新增统计 / 聚合 / 列表功能都要先按情侣对过滤，**禁止全表统计**。`member_id` 为空的早期记录无法判定归属，一律不计入（可选回填见迁移 0048，仅在只有一对绑定关系时执行）。
 - realtime 的 `postgres_changes` 是按「表」广播的：`useRealtime` 必须传 `pair`，由 `lib/pairGuard.ts` 的 `belongsToPair` 校验行里的 `member_a/member_b`，否则别对情侣的 `p.new` 会被 `setWeddingRow` 等直接写进本地 state。
+- `useRealtime` 在 wss 探测失败时会降级轮询：需要即时反馈的状态（如同在邀请驱动 B 的红心）必须显式传 `POLL.hot`(10s)，用默认 `POLL.warm`(30s) 或 `POLL.cool`(120s) 会让对方等太久。
 - **已知架构边界**：所有 RLS policy 目前是 `anon using(true)`，anon key 随前端 bundle 明文下发，无服务端会话。当前隔离是「应用层查询条件」，不是数据库强制隔离；拿到 anon key 可直接绕过。要强制隔离需引入 Supabase Auth（RLS 按 auth.uid()）或服务端 BFF，属架构级改造。
 - 管理员视角（`role === 'me'`）看全站数据属预期内；`Admin*` 页面、`unreadCounts()` 全表统计只在管理员视角调用。
 
@@ -26,6 +27,11 @@
 - 关系温度计零新增表（`lib/warmth.ts`）：权重 三餐25/留言20/一起玩15/心意15/投喂15/动态10，各带 7 天满分阈值；采集 14 天内存切「本周/上周」算趋势；任一数据源失败只让该项计 0。
 - 共建目标 `couple_goals` 一个目标一行（不是单行 jsonb），习惯打卡存 `checkins` 日期数组；写操作用 `updated_at` 乐观锁，0 行即「对方刚改过」→ 重拉合并。
 - 爱心树（`lib/loveTree.ts` + `components/LoveTree.tsx`）：阶段阈值 0/2/6/16/30/50/80/120；枝干数量只看累计浇水（只增不减），芽/心/花/果看繁茂度（断签掉，花果归零）。心/花/果的点位顺序必须是「所有枝尖 → 树冠 → 枝中/细枝」，否则数量少时会全堆在树冠中心。`LOVE_TREE_MAX` 要与组件候选点位数量同步。
+
+- 位置相关（迁移 0050，v2.3.0）：`couple_login_locations` 每次登录一个点（`event_key` 唯一，`local_date` 用本地日期），`couple_location_visibility` 每对一行同时存双向可见开关与 `together_*` 会话状态；**管理员只写 `a_sees_b/b_sees_a`，会话只写 `together_*`**，必须按列更新。`TogetherStatus` 五态：pending 阶段绝不显示距离，只有 accepted 且双端 2 分钟位置有效才显示；过期要惰性清理。`together_locations` 无 pair 列，realtime 除传 pair 外还要按 `member_id` 白名单兜底。
+- **登录定位采集只认真实登录**：`store/session.tsx` 中管理员切到某个她视角时保留了管理员的 `code:''`，因此 `LoginLocationCapture` 必须用 `role==='her' && code!==''` 排除代看误采集。浏览器拒绝/超时/非 HTTPS 一律静默跳过；WGS-84 存库、GCJ-02 只在渲染时转换。
+- **地图合规**：只允许腾讯/高德/百度/天地图，本项目选高德 JS API 2.0。Key 与安全密钥由用户自行填入 `src/lib/amap.ts`（当前已填好，是用户明确选择；不要写进记忆/文档正文）。`isAmapKeyConfigured()` 检测未配置就不注入 SDK。`mapStyle` 必须是 `amap://styles/dark|light`；折线/标记用 `new AMap.LngLat(lng,lat)`；2021-12-02 后的 Key 必须在 SDK 加载前设置 `window._AMapSecurityConfig.securityJsCode`。**新增部署域名必须同步加入高德 Key 白名单**，否则报 `INVALID_USER_SCODE`。
+- 轨迹页是「权限控制的独立底栏 tab」，不是 CouplePage 模块，**不要给 `modules.ts` 新增 ModuleKey**；入口显隐由 `useLocationSettings().canViewTrack` 决定。
 
 ## 协作偏好（用户 2026-11-26 明确）
 - **Logo 方案已由用户自行选定**，`icon-options/` 六个方案不再是待决项，以后不要再提、也不要主动询问。
