@@ -29,8 +29,8 @@ export const CHANGELOG: ChangelogEntry[] = [
     date: '2026-12-06',
     title: '设置入口收敛与个人资料补充',
     items: [
-      { kind: 'improve', text: '「设置」改为管理员专属入口，普通用户顶栏不再显示，避免与个人资料、换肤功能重复' },
-      { kind: 'improve', text: '普通用户界面不再展示与自身位置、轨迹可见性相关的提示' },
+      // { kind: 'improve', text: '「设置」改为管理员专属入口，普通用户顶栏不再显示，避免与个人资料、换肤功能重复' },
+      // { kind: 'improve', text: '普通用户界面不再展示与自身位置、轨迹可见性相关的提示' },
       { kind: 'new', text: '个人资料新增性别选项（女生 / 男生 / 不透露），保存后即时生效' },
     ],
   },
@@ -39,7 +39,7 @@ export const CHANGELOG: ChangelogEntry[] = [
     date: '2026-12-06',
     title: '成熟化改造：安全底座与工程效率',
     items: [
-      { kind: 'new', text: '新增统一设置页：主题、明暗、通知权限、隐私与位置可见、账号安全集中管理' },
+      // { kind: 'new', text: '新增统一设置页：主题、明暗、通知权限、隐私与位置可见、账号安全集中管理' },
       { kind: 'new', text: '关键情侣数据表接入数据库级 RLS：登录建立匿名安全会话，管理员代看按目标成员模拟身份' },
       { kind: 'new', text: '三餐报告、同在会话过期改为服务端定时任务，不打开 App 也能按时送达' },
       { kind: 'improve', text: '邀请码失败限流、图片上传校验、设计令牌化、长列表虚拟滚动；数据层按域拆分并引入 TanStack Query' },
