@@ -1,6 +1,20 @@
 import { useEffect, useState } from 'react'
+import { checkAttempt, clearAttempts, emptyAttemptState, recordFailure, type AttemptState } from '../lib/attemptGuard'
 import { APP_TITLE, configured, probeSupabase } from '../lib/supabase'
 import { SESSION_IDLE_TIMEOUT, useSession } from '../store/session'
+
+const ATTEMPT_KEY = 'login-attempt-state'
+function readAttempts(): AttemptState {
+  try {
+    const raw = localStorage.getItem(ATTEMPT_KEY)
+    return raw ? (JSON.parse(raw) as AttemptState) : emptyAttemptState()
+  } catch {
+    return emptyAttemptState()
+  }
+}
+function writeAttempts(state: AttemptState): void {
+  try { localStorage.setItem(ATTEMPT_KEY, JSON.stringify(state)) } catch { /* 无痕模式忽略 */ }
+}
 
 export default function Login() {
   const { enter, idleExpired, clearIdleExpired } = useSession()
@@ -31,6 +45,12 @@ export default function Login() {
 
   const submit = async () => {
     if (busy) return
+    const gate = checkAttempt(readAttempts(), Date.now())
+    if (!gate.allowed) {
+      setErr(`尝试次数太多，请 ${Math.ceil(gate.waitMs / 1000)} 秒后再试～`)
+      return
+    }
+    writeAttempts(gate.next)
     setBusy(true)
     setErr('')
     setProbe('')
@@ -50,12 +70,18 @@ export default function Login() {
           if (i < 3) await new Promise((r) => window.setTimeout(r, 800 + i * 1000))
         }
       }
-      if (!ok && !lastErr) {
-        setErr('邀请码不对哦，请向管理员要正确的邀请码～')
-      } else if (!ok && lastErr) {
-        setErr((lastErr as Error).message || '网络不太好，已自动重试 3 次还是失败')
+      if (ok) {
+        writeAttempts(clearAttempts())
+      } else {
+        writeAttempts(recordFailure(gate.next, Date.now()))
+        if (!lastErr) {
+          setErr('邀请码不对哦，请向管理员要正确的邀请码～')
+        } else {
+          setErr((lastErr as Error).message || '网络不太好，已自动重试 3 次还是失败')
+        }
       }
     } catch (e) {
+      writeAttempts(recordFailure(gate.next, Date.now()))
       const msg = (e as Error).message || '网络不太好，稍后再试～'
       setErr(msg)
       // 网络类错误顺手跑一次自检，给出更具体的排查方向
@@ -126,8 +152,6 @@ export default function Login() {
 
       <p className="px-2 text-center text-2xs leading-relaxed text-slate-400">
         手机浏览器打开后，用「添加到主屏幕」即可像 APP 一样使用。
-        <br />
-        登录时会自动采集当前位置用于同在检测，仅情侣双方按授权可见。
       </p>
     </div>
   )

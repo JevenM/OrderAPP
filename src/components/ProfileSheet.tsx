@@ -3,6 +3,13 @@ import Avatar from './Avatar'
 import { uploadAvatar } from '../lib/db'
 import { sizeText } from '../lib/image'
 import { useToast } from './Toast'
+import type { Gender } from '../lib/types'
+
+const GENDER_OPTIONS: { value: Gender; label: string }[] = [
+  { value: 'female', label: '女生' },
+  { value: 'male', label: '男生' },
+  { value: 'other', label: '不透露' },
+]
 
 type Props = {
   open: boolean
@@ -11,10 +18,14 @@ type Props = {
   name: string
   /** 当前头像 */
   avatarUrl: string
+  /** 当前性别；null / undefined 表示未设置 */
+  gender?: Gender | null
   fallbackEmoji?: string
   hint?: string
   onSaveAvatar: (url: string | null) => Promise<void>
   onSaveName: (name: string) => Promise<void>
+  /** 传了才显示性别选择（管理员自己的资料没有性别，不显示） */
+  onSaveGender?: (gender: Gender | null) => Promise<void>
   onClose: () => void
 }
 
@@ -27,25 +38,30 @@ export default function ProfileSheet({
   title,
   name,
   avatarUrl,
+  gender = null,
   fallbackEmoji = '👧',
   hint,
   onSaveAvatar,
   onSaveName,
+  onSaveGender,
   onClose,
 }: Props) {
   const toast = useToast()
   const inputRef = useRef<HTMLInputElement>(null)
   const [uploading, setUploading] = useState(false)
   const [saving, setSaving] = useState(false)
+  const [savingGender, setSavingGender] = useState(false)
   const [draftName, setDraftName] = useState(name)
   const [shownAvatar, setShownAvatar] = useState(avatarUrl)
+  const [shownGender, setShownGender] = useState<Gender | null>(gender)
 
   // 常驻挂载才能播滑入/滑出动画：每次打开时把草稿同步成最新值
   useEffect(() => {
     if (!open) return
     setDraftName(name)
     setShownAvatar(avatarUrl)
-  }, [open, name, avatarUrl])
+    setShownGender(gender)
+  }, [open, name, avatarUrl, gender])
 
   // 背景触摸由 .drawer-scrim 的 touch-action:none 承接；不再改 body.overflow——
   // 滚动条消失/恢复会让页面宽度在开合瞬间变化，顶栏、内容、底栏横向跳动
@@ -98,6 +114,20 @@ export default function ProfileSheet({
       toast.show((e as Error).message, 'err')
     } finally {
       setSaving(false)
+    }
+  }
+
+  const saveGender = async (g: Gender) => {
+    if (!onSaveGender || savingGender || g === shownGender) return
+    setSavingGender(true)
+    try {
+      await onSaveGender(g)
+      setShownGender(g)
+      toast.show('性别已保存')
+    } catch (e) {
+      toast.show((e as Error).message, 'err')
+    } finally {
+      setSavingGender(false)
     }
   }
 
@@ -163,6 +193,33 @@ export default function ProfileSheet({
               </button>
             </div>
           </div>
+
+          {onSaveGender && (
+            <div className="mt-5">
+              <label className="mb-1 block text-xs text-slate-500">性别</label>
+              <div className="grid grid-cols-3 gap-2">
+                {GENDER_OPTIONS.map((o) => {
+                  const active = shownGender === o.value
+                  return (
+                    <button
+                      key={o.value}
+                      type="button"
+                      disabled={savingGender}
+                      onClick={() => void saveGender(o.value)}
+                      className={`rounded-control border px-2 py-2 text-xs transition disabled:opacity-60 ${
+                        active
+                          ? 'border-brand-400 bg-brand-50 font-medium text-brand-600'
+                          : 'border-line bg-surface text-ink-sub active:scale-95'
+                      }`}
+                    >
+                      {o.label}
+                    </button>
+                  )
+                })}
+              </div>
+              <p className="mt-1 text-2xs text-slate-400">只用于资料展示，随时可以改</p>
+            </div>
+          )}
 
           <p className="mt-4 text-2xs leading-relaxed text-slate-400">
             头像会自动压缩到 {sizeText(60 * 1024)} 以内再上传；昵称改完好友那边刷新就能看到。

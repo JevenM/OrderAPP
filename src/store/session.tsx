@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { verifyLogin } from '../lib/db'
-import type { Role } from '../lib/types'
+import { supabase } from '../lib/supabase'
+import type { Gender, Role } from '../lib/types'
 
 const KEY = 'order-app-session-v2'
 /**
@@ -30,6 +31,8 @@ type SessionState = {
   memberName: string
   /** 当前查看的那个她的头像（登录后跟着一起记住，她本人也能看到自己的头像） */
   memberAvatar: string
+  /** 性别：0053 之后才有；旧会话里是 undefined，读的时候一律当「未设置」 */
+  memberGender?: Gender
 }
 
 type SessionValue = {
@@ -39,14 +42,18 @@ type SessionValue = {
   memberId: string | null
   memberName: string
   memberAvatar: string
+  /** null 表示未设置 */
+  memberGender: Gender | null
   /** 登录用的邀请码（管理员 就是管理口令）：给别人加好友时用 */
   code: string
   enter: (code: string) => Promise<boolean>
-  setViewMember: (m: { id: string; name: string; avatarUrl?: string | null } | null) => void
+  setViewMember: (m: { id: string; name: string; avatarUrl?: string | null; gender?: Gender | null } | null) => void
   /** 她自己换完头像后同步进登录态（不用重新登录就能看到） */
   setMyAvatar: (url: string | null) => void
   /** 她自己改完昵称后同步进登录态 */
   setMyName: (name: string) => void
+  /** 她自己改完性别后同步进登录态 */
+  setMyGender: (g: Gender | null) => void
   logout: () => void
   /** 登录态是因为长时间未操作而被自动清掉的；登录页据此提示一次 */
   idleExpired: boolean
@@ -54,6 +61,11 @@ type SessionValue = {
 }
 
 const SessionContext = createContext<SessionValue | null>(null)
+
+/** 后端把未设置性别返回成空串，这里统一收敛成 undefined，避免把 '' 当成合法值写库 */
+function normalizeGender(v?: string | null): Gender | undefined {
+  return v === 'female' || v === 'male' || v === 'other' ? v : undefined
+}
 
 export function SessionProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<SessionState | null>(() => {
@@ -64,6 +76,15 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       return null
     }
   })
+
+  // 迁移 0052 之后旧会话没有 Auth JWT，会被 RLS 拒绝；启动时强制重新登录一次
+  useEffect(() => {
+    let live = true
+    void supabase.auth.getSession().then(({ data }) => {
+      if (live && !data.session) setState(null)
+    })
+    return () => { live = false }
+  }, [])
 
   useEffect(() => {
     // 存储可能因配额满 / Safari 隐私模式 / 系统禁用而抛错：
@@ -101,6 +122,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     }
     if (!verified.ok) return false
 
+    // 数据库级隔离要求请求带 Supabase Auth JWT：登录时建立匿名会话并绑定身份。
+    const { error: authError } = await supabase.auth.signInAnonymously()
+    if (authError) throw new Error(`安全会话建立失败：${authError.message}`)
+    const { error: bindError } = await supabase.rpc('bind_app_identity', { p_code: c })
+    if (bindError) throw new Error(`身份绑定失败：${bindError.message}（请确认已执行 0052 迁移）`)
+
     if (verified.role === 'me') {
       setState({ code: '', role: 'me', memberId: null, memberName: '', memberAvatar: '' })
       return true
@@ -113,12 +140,20 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       memberId: verified.member_id,
       memberName: verified.member_name ?? '',
       memberAvatar: verified.member_avatar ?? '',
+      memberGender: normalizeGender(verified.member_gender),
     })
     return true
   }, [])
 
   /** 「我」切换查看某个她；传 null 回到管理视图 */
-  const setViewMember = useCallback((m: { id: string; name: string; avatarUrl?: string | null } | null) => {
+  const setViewMember = useCallback((m: { id: string; name: string; avatarUrl?: string | null; gender?: Gender | null } | null) => {
+    // 管理员代看时让 RLS 以该成员身份读数据；回到管理视图则清除模拟身份
+    void (m
+      ? supabase.rpc('set_app_impersonation', { p_member_id: m.id })
+      : supabase.rpc('clear_app_impersonation')
+    ).then(({ error }) => {
+      if (error) console.warn('切换查看身份失败', error.message)
+    })
     setState((s) =>
       s
         ? {
@@ -127,6 +162,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
             memberId: m?.id ?? null,
             memberName: m?.name ?? '',
             memberAvatar: m?.avatarUrl ?? '',
+            memberGender: m?.gender ?? undefined,
           }
         : s
     )
@@ -140,6 +176,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   /** 她自己改昵称后立刻生效 */
   const setMyName = useCallback((name: string) => {
     setState((s) => (s ? { ...s, memberName: name } : s))
+  }, [])
+
+  /** 她自己改性别后立刻生效 */
+  const setMyGender = useCallback((g: Gender | null) => {
+    setState((s) => (s ? { ...s, memberGender: g ?? undefined } : s))
   }, [])
 
   const logout = useCallback(() => {
@@ -161,6 +202,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       }
     }
     setState(null)
+    void supabase.auth.signOut()
   }, [])
 
   // 闲置自动退出：记住最后一次操作时间，超过 SESSION_IDLE_TIMEOUT 没动静就清掉登录态。
@@ -236,14 +278,16 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       memberId: state?.memberId ?? null,
       memberName: state?.memberName ?? '',
       memberAvatar: state?.memberAvatar ?? '',
+      memberGender: state?.memberGender ?? null,
       code: state?.code ?? '',
       enter,
       setViewMember,
       setMyAvatar,
       setMyName,
+      setMyGender,
       logout,
     }),
-    [state, isAdmin, enter, setViewMember, setMyAvatar, setMyName, logout, idleExpired, clearIdleExpired]
+    [state, isAdmin, enter, setViewMember, setMyAvatar, setMyName, setMyGender, logout, idleExpired, clearIdleExpired]
   )
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>

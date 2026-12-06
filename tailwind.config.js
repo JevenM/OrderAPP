@@ -5,6 +5,12 @@ export default {
   theme: {
     extend: {
       colors: {
+        // 设计令牌：新模块统一用 surface / line / ink，深浅色由 CSS 变量切换
+        surface: 'rgb(var(--surface) / <alpha-value>)',
+        'surface-muted': 'rgb(var(--surface-muted) / <alpha-value>)',
+        line: 'rgb(var(--line) / <alpha-value>)',
+        ink: 'rgb(var(--ink) / <alpha-value>)',
+        'ink-sub': 'rgb(var(--ink-sub) / <alpha-value>)',
         // 品牌色走 CSS 变量（rgb 三元组 + alpha-value）：
         // 一键换肤 = 换 :root 上的 --brand-* 变量，全站 brand-* 类自动跟随
         brand: {
@@ -40,6 +46,10 @@ export default {
           600: 'rgb(var(--danger-600) / <alpha-value>)',
           700: 'rgb(var(--danger-700) / <alpha-value>)',
         },
+      },
+      borderRadius: {
+        card: 'var(--radius-card)',
+        control: 'var(--radius-control)',
       },
       boxShadow: {
         card: '0 4px 20px -6px rgb(var(--brand-500) / 0.18)',

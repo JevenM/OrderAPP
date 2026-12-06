@@ -10,3 +10,5 @@ dist-ssr
 .codebuddy/memory
 dev.log
 install.log
+backup/
+supabase/.temp/*

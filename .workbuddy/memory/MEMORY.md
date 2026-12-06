@@ -33,6 +33,15 @@
 - **地图合规**：只允许腾讯/高德/百度/天地图，本项目选高德 JS API 2.0。Key 与安全密钥由用户自行填入 `src/lib/amap.ts`（当前已填好，是用户明确选择；不要写进记忆/文档正文）。`isAmapKeyConfigured()` 检测未配置就不注入 SDK。`mapStyle` 必须是 `amap://styles/dark|light`；折线/标记用 `new AMap.LngLat(lng,lat)`；2021-12-02 后的 Key 必须在 SDK 加载前设置 `window._AMapSecurityConfig.securityJsCode`。**新增部署域名必须同步加入高德 Key 白名单**，否则报 `INVALID_USER_SCODE`。
 - 位置轨迹入口在 **CouplePage 互动模块**（`modules.ts` 的 `locationTrack`，`newIn: '2.3.4'`），不是底栏 tab；路由 `/location-track` 只留作直达兼容。`LocationTrackPage` 带 `embedded` / `partnerName` 两个 prop，嵌模块时不再套页面级 max-w/padding。入口除了管理员模块开关，还必须有 `useLocationSettings().canViewTrack`；CouplePage 用 `moduleEnabled` 包装 `isEnabled` 统一过滤网格、深链与失权回退。轨迹三档：今天 / 指定日期 / 至今全部；`listLoginLocations` 的 `localDate=null` 表示不限日期并分页（500/页，上限 3000），全部档标记只取每天首点+末点，折线画全部点。
 
+- **设计令牌**（v2.4.0）：新 UI 只用 `index.css` 的 `--surface / --surface-muted / --line / --ink / --ink-sub / --radius-card / --radius-control / --space-card`，Tailwind 对应 `bg-surface / border-line / text-ink / rounded-card / rounded-control`；深色只覆盖变量，不再写死色值。
+- **数据层结构**：`src/lib/db/index.ts` 是统一入口（旧 `from '../lib/db'` 全部有效），实现在 `db/core.ts` + 按域文件（现为 `db/location.ts`）。新增域优先拆文件，不要继续把 core.ts 撑大。
+- **服务端状态**：已接入 TanStack Query（`main.tsx` 的 QueryClientProvider），`lib/queries.ts` 管 queryKey 与 hooks；realtime 到达时统一用 `invalidateQueries` 刷新，不要回退到手写本地缓存。
+- **数据库级隔离边界**（0052，v2.4.0）：登录必须 `signInAnonymously()` + `bind_app_identity`；管理员代看调 `set_app_impersonation`；旧会话无 Auth JWT 会在启动强制重登。**只对 8 张关键表做了 RLS**（couple_login_locations、couple_location_visibility、together_locations、meals、posts、orders、feed_notifications、friendships），其余 couple_* 仍是应用层隔离。上线前必须打开 Supabase Anonymous Sign-Ins 并执行 0051/0052，否则登录报身份绑定失败。
+- 定时任务服务端化：`supabase/functions/scheduled-tasks` + 每日 GitHub Actions 调用；客户端推送只作兜底，服务端按 `post_id` 去重。唯一新增 secret：`SUPABASE_SERVICE_ROLE_KEY`（必须是 `eyJ` 开头的 legacy service_role JWT，新版 `sb_secret_` 不是 JWT，Edge Function 网关会 401）。
+- **设置页只给管理员**（用户 2026-12-06 明确）：`/settings` 的菜单项与路由都用 `isAdmin` 双重门控，普通用户走顶栏「个人资料」「一键换肤」，不要再把重复功能塞回普通用户视图。同时**普通用户页面不得出现「你的位置会被记录/他人可见」这类提示**——登录页说明已删，轨迹页空态只描述「TA 没有登录」。
+- 成员性别：`members.gender`（`female|male|other`，null 表示未设置），迁移 `0053_member_gender.sql` 同时重写 `login_verify` 多返回 `member_gender`；性别随会话走（`session.memberGender` + `setMyGender`），**只用于资料展示，不参与权限判断**。
+- **不做 GitHub 自动备份**（用户 2026-12-06 明确）：`backup.yml` 与 `scripts/backup-supabase.mjs` 已删除，不需要 `SUPABASE_DB_URL`；备份依赖 Supabase 自带 Backups。别再加回定时备份工作流。
+
 ## 协作偏好（用户 2026-11-26 明确）
 - **Logo 方案已由用户自行选定**，`icon-options/` 六个方案不再是待决项，以后不要再提、也不要主动询问。
 - 用户只关注「他主动提供的信息」：不要自作主张扩散范围，不要重复确认已定事项，问题来一条解决一条。

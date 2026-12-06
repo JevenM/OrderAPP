@@ -30,6 +30,15 @@
   --danger-500: 244 63 94;
   --danger-600: 225 29 72;
   --danger-700: 190 18 60;
+  /* 设计令牌：新模块只引用这一组，不再各写各的色值 / 圆角 / 间距 */
+  --surface: 255 255 255;
+  --surface-muted: 248 250 252;
+  --line: 226 232 240;
+  --ink: 31 41 55;
+  --ink-sub: 107 114 128;
+  --radius-card: 1rem;
+  --radius-control: 0.75rem;
+  --space-card: 1rem;
 }
 
 html,
@@ -54,21 +63,25 @@ body,
 body {
   margin: 0;
   background: rgb(var(--brand-50));
-  color: #1f2937;
+  color: rgb(var(--ink));
   font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', Roboto, sans-serif;
   -webkit-tap-highlight-color: transparent;
 }
 
 @layer components {
   .card {
-    @apply rounded-2xl bg-white p-4 shadow-card;
+    background: rgb(var(--surface));
+    border-radius: var(--radius-card);
+    padding: var(--space-card);
+    box-shadow: 0 4px 20px -6px rgb(var(--brand-500) / 0.18);
     transition: transform 0.2s ease, box-shadow 0.2s ease;
   }
   .card:active {
     transform: scale(0.995);
   }
   .btn {
-    @apply inline-flex items-center justify-center gap-1 rounded-xl px-4 py-2 text-sm font-medium transition active:scale-95 disabled:opacity-50;
+    @apply inline-flex items-center justify-center gap-1 px-4 py-2 text-sm font-medium transition active:scale-95 disabled:opacity-50;
+    border-radius: var(--radius-control);
     transition-property: transform, background-color, color, border-color, box-shadow, opacity;
     transition-duration: 0.18s;
     transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
@@ -77,13 +90,18 @@ body {
     @apply btn bg-brand-500 text-white hover:bg-brand-600;
   }
   .btn-ghost {
-    @apply btn border border-brand-200 bg-white text-brand-600 hover:bg-brand-50;
+    @apply btn border border-brand-200 text-brand-600 hover:bg-brand-50;
+    background: rgb(var(--surface));
   }
   .btn-soft {
     @apply btn bg-brand-50 text-brand-600 hover:bg-brand-100;
   }
   .input {
-    @apply w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-brand-400 focus:ring-2 focus:ring-brand-100;
+    @apply w-full border px-3 py-2 text-sm outline-none focus:border-brand-400 focus:ring-2 focus:ring-brand-100;
+    border-radius: var(--radius-control);
+    border-color: rgb(var(--line));
+    background: rgb(var(--surface));
+    color: rgb(var(--ink));
   }
   .chip {
     @apply inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium;
@@ -886,4 +904,13 @@ html.dark .glass-solid {
   50% {
     opacity: 1;
   }
+}
+
+/* 深色令牌覆盖：只换语义变量，组件规则保持不变 */
+html.dark {
+  --surface: 15 23 42;
+  --surface-muted: 30 41 59;
+  --line: 43 56 77;
+  --ink: 241 245 249;
+  --ink-sub: 148 163 184;
 }

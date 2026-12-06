@@ -1,0 +1,20 @@
+name: Scheduled tasks
+
+on:
+  schedule:
+    - cron: '30 2 * * *'
+  workflow_dispatch:
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Call Supabase scheduled-tasks function
+        env:
+          SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          curl --fail --silent --show-error \
+            -X POST "$SUPABASE_URL/functions/v1/scheduled-tasks" \
+            -H "Authorization: Bearer $SERVICE_KEY" \
+            -H "Content-Type: application/json"

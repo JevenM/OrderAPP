@@ -23,6 +23,8 @@ jobs:
         with:
           node-version: 20
       - run: npm ci
+      - name: Typecheck
+        run: npm run typecheck
       - name: Lint
         run: npm run lint
       - name: Test

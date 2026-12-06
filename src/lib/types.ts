@@ -129,6 +129,9 @@ export interface OrderItem {
   qty: number
 }
 
+/** 性别：仅用于资料展示，不参与任何权限判断。null 表示未设置。 */
+export type Gender = 'female' | 'male' | 'other'
+
 export interface Member {
   id: string
   name: string
@@ -138,6 +141,8 @@ export interface Member {
   my_name: string | null
   /** 头像地址（0010_avatars.sql 之后才有；老数据为 null，界面回落到默认表情） */
   avatar_url?: string | null
+  /** 性别（0053_member_gender.sql 之后才有；老数据为 null） */
+  gender?: Gender | null
 }
 
 export interface Order {

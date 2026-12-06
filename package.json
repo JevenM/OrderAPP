@@ -8,14 +8,18 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
+    "gen:types": "supabase gen types typescript --project-id \"$SUPABASE_PROJECT_ID\" > src/lib/database.types.ts",
     "lint": "eslint src",
     "test": "vitest run"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.45.4",
+    "@tanstack/react-query": "^5.108.5",
+    "@tanstack/react-virtual": "^3.14.32",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
-    "react-router-dom": "^6.26.2"
+    "react-router-dom": "^6.26.2",
+    "supabase": "^3.5.0"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",

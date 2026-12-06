@@ -1,7 +1,5 @@
-import { useCallback, useEffect, useState } from 'react'
-import { loadWarmthInput } from '../../lib/db'
-import { computeWarmth, type WarmthResult } from '../../lib/warmth'
-import { shiftDay, todayStr } from '../../lib/date'
+import { useState } from 'react'
+import { useWarmth } from '../../lib/queries'
 
 /**
  * 关系温度计卡片（互动入口页顶部）。
@@ -9,11 +7,8 @@ import { shiftDay, todayStr } from '../../lib/date'
  * 不是独立模块：进「情侣空间」第一眼就能看到 0-100 的温度，
  * 点一下展开六项分项明细，收起态不占地方。
  *
- * 十个请求换一个数字，所以带 90 秒内存缓存：在模块之间来回切不会反复打接口。
+ * 十个请求换一个数字，查询层按当天缓存 5 分钟：在模块之间来回切不会反复打接口。
  */
-
-const TTL = 90_000
-const cache = new Map<string, { at: number; data: WarmthResult }>()
 
 /** 色阶一律写字面量，别拼 `from-${x}-400`——Tailwind 扫不到会被 purge */
 const TONE = {
@@ -37,34 +32,7 @@ export default function WarmthCard({
   friendId: string | null
 }) {
   const [open, setOpen] = useState(false)
-  const [result, setResult] = useState<WarmthResult | null>(null)
-  const [loading, setLoading] = useState(true)
-
-  const key = memberId && friendId ? `${memberId}|${friendId}` : ''
-
-  const load = useCallback(async () => {
-    if (!memberId || !friendId) return
-    const today = todayStr()
-    const cached = cache.get(key)
-    if (cached && Date.now() - cached.at < TTL) {
-      setResult(cached.data)
-      setLoading(false)
-      return
-    }
-    setLoading(true)
-    try {
-      const input = await loadWarmthInput(memberId, friendId, shiftDay(today, -13))
-      const data = computeWarmth(input, today, [memberId, friendId] as const)
-      cache.set(key, { at: Date.now(), data })
-      setResult(data)
-    } finally {
-      setLoading(false)
-    }
-  }, [memberId, friendId, key])
-
-  useEffect(() => {
-    void load()
-  }, [load])
+  const { data: result = null, isLoading: loading } = useWarmth(memberId, friendId)
 
   // 还没绑定另一半时不显示，避免入口页顶部挂一张空卡
   if (!memberId || !friendId) return null

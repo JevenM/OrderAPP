@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { Navigate } from 'react-router-dom'
 import DateField from '../components/DateField'
 import { EmptyState, SkeletonList } from '../components/States'
+import VirtualList from '../components/VirtualList'
 import { isAmapKeyConfigured, loadAmap } from '../lib/amap'
 import { timeCn, todayStr } from '../lib/date'
-import { listLoginLocations, type LoginLocationRow } from '../lib/db'
+import { queryKeys, useLoginLocations } from '../lib/queries'
 import {
   localDateOf,
   selectMarkerRows,
@@ -41,8 +43,6 @@ export default function LocationTrackPage({ embedded = false, partnerName }: Pro
 
   const [range, setRange] = useState<TrackRange>('today')
   const [selectedDate, setSelectedDate] = useState(today)
-  const [rows, setRows] = useState<LoginLocationRow[]>([])
-  const [loading, setLoading] = useState(true)
   const [sdkState, setSdkState] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle')
   const [sdkError, setSdkError] = useState('')
 
@@ -55,23 +55,13 @@ export default function LocationTrackPage({ embedded = false, partnerName }: Pro
   const mapRef = useRef<AMapMap | null>(null)
   const overlaysRef = useRef<AMapOverlay[]>([])
 
-  const load = useCallback(async () => {
-    if (!pair || !partnerId) {
-      setRows([])
-      setLoading(false)
-      return
-    }
-    setLoading(true)
-    try {
-      setRows(await listLoginLocations(pair, partnerId, localDate))
-    } catch {
-      setRows([])
-    } finally {
-      setLoading(false)
-    }
-  }, [pair, partnerId, localDate])
-
-  useEffect(() => { void load() }, [load])
+  const queryClient = useQueryClient()
+  const { data: rows = [], isLoading: loading } = useLoginLocations(pair, partnerId, localDate)
+  const refresh = useCallback(() => {
+    void queryClient.invalidateQueries({
+      queryKey: queryKeys.loginLocations(pair, partnerId, localDate),
+    })
+  }, [queryClient, pair, partnerId, localDate])
 
   // 与共享 store 的轻提醒分开：这里负责折线本体的实时重绘
   useRealtime(
@@ -80,10 +70,10 @@ export default function LocationTrackPage({ embedded = false, partnerName }: Pro
       table: 'couple_login_locations',
       on: (payload) => {
         const row = (payload.new ?? payload.old) as { owner_id?: string } | null
-        if (row?.owner_id === partnerId) void load()
+        if (row?.owner_id === partnerId) refresh()
       },
     }],
-    { enabled: Boolean(pair && canViewTrack), pair, pollMs: POLL.warm, onPoll: () => void load() }
+    { enabled: Boolean(pair && canViewTrack), pair, pollMs: POLL.warm, onPoll: refresh }
   )
 
   useEffect(() => {
@@ -265,12 +255,16 @@ export default function LocationTrackPage({ embedded = false, partnerName }: Pro
             compact
             icon="🗺️"
             title={range === 'today' ? `${name} 今天还没有登录位置` : '这一天没有登录位置'}
-            hint="需要 TA 本人用邀请码登录，并在浏览器弹出定位请求时点「允许」。管理员代看不会记录位置。"
+            hint="TA 今天还没有登录过，或登录时没有允许定位。"
           />
         ) : (
-          <div className="space-y-1.5">
-            {(range === 'all' ? rows.slice(-50) : rows).map((row, index) => (
-              <div key={row.event_key} className="flex items-center gap-2 rounded-xl bg-slate-50 px-3 py-2 text-xs">
+          <VirtualList
+            items={rows}
+            getKey={(row) => row.event_key}
+            height={Math.min(360, Math.max(160, rows.length * 40))}
+            estimateSize={40}
+            renderItem={(row, index) => (
+              <div className="flex items-center gap-2 rounded-xl bg-slate-50 px-3 py-2 text-xs">
                 <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-white text-2xs text-rose-500">
                   {index + 1}
                 </span>
@@ -279,13 +273,8 @@ export default function LocationTrackPage({ embedded = false, partnerName }: Pro
                 </span>
                 <span className="ml-auto text-2xs text-slate-400">±{Math.round(row.accuracy)}m</span>
               </div>
-            ))}
-            {range === 'all' && rows.length > 50 && (
-              <p className="pt-1 text-center text-2xs text-slate-400">
-                列表只显示最近 50 个点，地图已绘制全部 {rows.length} 个点
-              </p>
             )}
-          </div>
+          />
         )}
       </section>
     </>

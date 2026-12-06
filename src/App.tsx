@@ -55,6 +55,7 @@ const AdminDishes = lazy(() => import('./pages/AdminDishes'))
 const AdminMembers = lazy(() => import('./pages/AdminMembers'))
 const AdminLocationVisibility = lazy(() => import('./pages/AdminLocationVisibility'))
 const LocationTrackPage = lazy(() => import('./pages/LocationTrackPage'))
+const SettingsPage = lazy(() => import('./pages/SettingsPage'))
 
 /** 切页时的占位：保持与页面同宽的内容区，避免导航栏跳动；骨架带扫光，切页不闪白 */
 function PageFallback() {
@@ -210,6 +211,8 @@ function Shell() {
               <Route path="/feed" element={role === 'her' ? <Navigate to="/dining?tab=feed" replace /> : <FeedPage />} />
               {ENABLE_FRIENDS && <Route path="/couple" element={<CouplePage />} />}
               <Route path="/location-track" element={<LocationTrackPage />} />
+              {/* 设置页只给管理员：里面是管理功能的聚合入口，普通用户在顶栏已有个人资料/换肤 */}
+              {isAdmin && <Route path="/settings" element={<SettingsPage />} />}
               {isEnabled('about') && <Route path="/about" element={<AboutPage />} />}
               {isAdmin && <Route path="/admin" element={<AdminHome />} />}
               {isAdmin && <Route path="/admin/friendships" element={<AdminFriendships />} />}
@@ -271,7 +274,7 @@ function MenuItem({
 }
 
 function Layout() {
-  const { role, setViewMember, isAdmin, memberId, memberName, memberAvatar, setMyAvatar, setMyName, logout } =
+  const { role, setViewMember, isAdmin, memberId, memberName, memberAvatar, memberGender, setMyAvatar, setMyName, setMyGender, logout } =
     useSession()
   const { adminName, adminAvatar, saveAdminAvatar, saveAdminName } = useSettings()
   const { members, reload: reloadMembers } = useMembers()
@@ -378,7 +381,7 @@ function Layout() {
     }
     const m = members.find((x) => x.id === id)
     if (m) {
-      setViewMember({ id: m.id, name: m.name, avatarUrl: m.avatar_url ?? '' })
+      setViewMember({ id: m.id, name: m.name, avatarUrl: m.avatar_url ?? '', gender: m.gender ?? null })
       navigate('/order')
     }
   }
@@ -480,6 +483,9 @@ function Layout() {
                       <MenuItem onClick={() => run(() => navigate('/admin/friendships'))}>🤝 好友关系管理</MenuItem>
                     </>
                   )}
+                  {isAdmin && (
+                    <MenuItem onClick={() => run(() => navigate('/settings'))}>⚙️ 设置</MenuItem>
+                  )}
                   <MenuItem onClick={() => run(() => setProfileOpen(true))}>个人资料</MenuItem>
                   <MenuItem onClick={() => run(() => setThemeOpen(true))}>一键换肤</MenuItem>
                   {isEnabled('changelog') && <MenuItem onClick={() => run(openChangelog)}>更新日志</MenuItem>}
@@ -580,6 +586,7 @@ function Layout() {
         title={isMyView ? '我的资料' : `${viewingMember?.name || memberName || '她'}的资料`}
         name={isMyView ? adminName : memberName || viewingMember?.name || ''}
         avatarUrl={avatarUrl}
+        gender={isMyView ? null : memberGender}
         fallbackEmoji={avatarEmoji}
         hint={isMyView ? '改完头像和昵称，好友那边立刻就能看到' : '昵称和头像改完，你的好友立刻能看到'}
         onSaveAvatar={async (url) => {
@@ -601,6 +608,15 @@ function Layout() {
             reloadMembers()
           }
         }}
+        onSaveGender={
+          isMyView || !memberId
+            ? undefined
+            : async (g) => {
+                await updateMember(memberId, { gender: g })
+                setMyGender(g)
+                reloadMembers()
+              }
+        }
         onClose={() => setProfileOpen(false)}
       />
 

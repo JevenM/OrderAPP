@@ -6,6 +6,18 @@
 /** 压缩目标：20KB */
 export const TARGET_PHOTO_BYTES = 20 * 1024
 
+/** 上传前校验：原图上限 15MB，只收浏览器能解码的三种格式 */
+export const MAX_UPLOAD_BYTES = 15 * 1024 * 1024
+const ALLOWED_TYPES: ReadonlySet<string> = new Set(['image/jpeg', 'image/png', 'image/webp'])
+
+/** 返回可读的错误文案，null 表示通过 */
+export function validateImageFile(file: File): string | null {
+  if (!file.size) return '这张图片是空的，换一张试试'
+  if (file.size > MAX_UPLOAD_BYTES) return '图片太大，请选 15MB 以内的照片'
+  if (!ALLOWED_TYPES.has(file.type)) return '只支持 JPG / PNG / WebP 格式的图片'
+  return null
+}
+
 /** 长边上限：先把像素降下来，再调画质，比单纯降质量清晰得多 */
 const MAX_EDGE = 1280
 
@@ -68,6 +80,8 @@ function render(img: HTMLImageElement, w: number, h: number, quality: number): P
  * 极端情况下（比如超长图）退到最后一次结果，保证一定能拿到图。
  */
 export async function compressImage(file: File, targetBytes = TARGET_PHOTO_BYTES): Promise<CompressedImage> {
+  const problem = validateImageFile(file)
+  if (problem) throw new Error(problem)
   const img = await loadImage(file)
 
   // 针对特大原图（例如 10MB~50MB），先根据分辨率预收缩，初始长边限制在 1280 像素
