@@ -16,7 +16,13 @@ export const supabase: SupabaseClient = createClient(
   url || 'http://localhost:54321',
   anonKey || 'public-anon-key',
   {
-    auth: { persistSession: false },
+    /*
+     * 必须持久化匿名会话：0052 之后所有请求要带 Auth JWT，而 JWT 只有登录时
+     * signInAnonymously() 才拿得到。persistSession: false 会让会话只活在内存里，
+     * 刷新页面就丢，随后 SessionProvider 的启动校验判定「没有 JWT」把登录态清掉，
+     * 表现为「刷新后回到登录页」。autoRefreshToken 保证 access token 过期前自动续期。
+     */
+    auth: { persistSession: true, autoRefreshToken: true },
     realtime: {
       // 部分网络（公司防火墙 / 代理 / 运营商）会拦截 wss 长连接：
       // 默认重连节奏非常激进（10ms 起步无限刷），失败时会刷屏控制台、空耗流量。

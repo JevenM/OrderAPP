@@ -25,6 +25,15 @@ export type ChangelogEntry = {
 /** 最新的排在最前面 */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '2.4.2',
+    date: '2026-12-06',
+    title: '修复刷新页面退回登录页',
+    items: [
+      { kind: 'fix', text: '修复登录后刷新页面会被退回登录页的问题：安全会话改为持久化保存，令牌到期前自动续期' },
+      // { kind: 'fix', text: '刷新不再被记成一次新登录，位置不会因为刷新而多出重复点' },
+    ],
+  },
+  {
     version: '2.4.1',
     date: '2026-12-06',
     title: '设置入口收敛与个人资料补充',

@@ -37,6 +37,7 @@
 - **数据层结构**：`src/lib/db/index.ts` 是统一入口（旧 `from '../lib/db'` 全部有效），实现在 `db/core.ts` + 按域文件（现为 `db/location.ts`）。新增域优先拆文件，不要继续把 core.ts 撑大。
 - **服务端状态**：已接入 TanStack Query（`main.tsx` 的 QueryClientProvider），`lib/queries.ts` 管 queryKey 与 hooks；realtime 到达时统一用 `invalidateQueries` 刷新，不要回退到手写本地缓存。
 - **数据库级隔离边界**（0052，v2.4.0）：登录必须 `signInAnonymously()` + `bind_app_identity`；管理员代看调 `set_app_impersonation`；旧会话无 Auth JWT 会在启动强制重登。**只对 8 张关键表做了 RLS**（couple_login_locations、couple_location_visibility、together_locations、meals、posts、orders、feed_notifications、friendships），其余 couple_* 仍是应用层隔离。上线前必须打开 Supabase Anonymous Sign-Ins 并执行 0051/0052，否则登录报身份绑定失败。
+- **`supabase.ts` 的 `auth.persistSession` 必须是 `true`**（v2.4.2 修过）：0052 后请求都靠 Auth JWT，会话不持久化就会「刷新退回登录页」。配套 `autoRefreshToken: true`；启动校验只在 `getSession()` 返回 error 之外的「确实无会话」时才登出。登录走 `ensureAuthSession()` 复用现有会话，别每次新建匿名用户。位置采集的 `event_key` 用 `session.loginAt`（刷新不变），不能用随机 id，否则刷新一次多一个假登录点。
 - 定时任务服务端化：`supabase/functions/scheduled-tasks` + 每日 GitHub Actions 调用；客户端推送只作兜底，服务端按 `post_id` 去重。唯一新增 secret：`SUPABASE_SERVICE_ROLE_KEY`（必须是 `eyJ` 开头的 legacy service_role JWT，新版 `sb_secret_` 不是 JWT，Edge Function 网关会 401）。
 - **设置页只给管理员**（用户 2026-12-06 明确）：`/settings` 的菜单项与路由都用 `isAdmin` 双重门控，普通用户走顶栏「个人资料」「一键换肤」，不要再把重复功能塞回普通用户视图。同时**普通用户页面不得出现「你的位置会被记录/他人可见」这类提示**——登录页说明已删，轨迹页空态只描述「TA 没有登录」。
 - 成员性别：`members.gender`（`female|male|other`，null 表示未设置），迁移 `0053_member_gender.sql` 同时重写 `login_verify` 多返回 `member_gender`；性别随会话走（`session.memberGender` + `setMyGender`），**只用于资料展示，不参与权限判断**。

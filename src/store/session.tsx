@@ -33,6 +33,12 @@ type SessionState = {
   memberAvatar: string
   /** 性别：0053 之后才有；旧会话里是 undefined，读的时候一律当「未设置」 */
   memberGender?: Gender
+  /**
+   * 本次登录的时间戳（毫秒），刷新页面时保持不变。
+   * 位置采集拿它当「一次登录 == 一个点」的标识：没有它就只能用随机 id，
+   * 刷新一次就多一个假的「登录点」。
+   */
+  loginAt?: number
 }
 
 type SessionValue = {
@@ -44,6 +50,8 @@ type SessionValue = {
   memberAvatar: string
   /** null 表示未设置 */
   memberGender: Gender | null
+  /** 本次登录时间戳；0 表示读不到（旧会话迁移中） */
+  loginAt: number
   /** 登录用的邀请码（管理员 就是管理口令）：给别人加好友时用 */
   code: string
   enter: (code: string) => Promise<boolean>
@@ -67,22 +75,72 @@ function normalizeGender(v?: string | null): Gender | undefined {
   return v === 'female' || v === 'male' || v === 'other' ? v : undefined
 }
 
+/**
+ * 拿到一个可用的 Auth 会话：优先复用已持久化的匿名会话（快过期就先续期），没有才新建。
+ *
+ * 复用而不是每次登录都 signInAnonymously，一是避免匿名用户越积越多
+ * （Supabase 的 MAU 按用户数算），二是省掉一次多余的网络往返。
+ * 同一浏览器的同一个 auth_uid 重新绑到另一个邀请码是允许的：bind_app_identity
+ * 走 ON CONFLICT DO UPDATE。
+ */
+async function ensureAuthSession(): Promise<void> {
+  const { data } = await supabase.auth.getSession()
+  let session = data.session
+
+  // access token 60 秒内到期就先续期：bind_app_identity 与后续查询都靠 JWT，过期会 401
+  if (session?.expires_at && session.expires_at * 1000 - Date.now() < 60_000) {
+    const { data: refreshed, error } = await supabase.auth.refreshSession()
+    session = error ? null : refreshed.session
+  }
+  if (session) return
+
+  const { error } = await supabase.auth.signInAnonymously()
+  if (error) {
+    throw new Error(`安全会话建立失败：${error.message}（请确认 Supabase 已开启 Anonymous Sign-Ins）`)
+  }
+}
+
 export function SessionProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<SessionState | null>(() => {
     try {
       const raw = localStorage.getItem(KEY)
-      return raw ? (JSON.parse(raw) as SessionState) : null
+      if (!raw) return null
+      const parsed = JSON.parse(raw) as SessionState
+      // 老版本没有 loginAt：补一个并写回，让位置采集有个稳定标识
+      return parsed.loginAt ? parsed : { ...parsed, loginAt: Date.now() }
     } catch {
       return null
     }
   })
 
-  // 迁移 0052 之后旧会话没有 Auth JWT，会被 RLS 拒绝；启动时强制重新登录一次
+  // 迁移 0052 之后所有请求都要带 Auth JWT，旧登录态如果拿不到会话就会被 RLS 拒绝。
+  // 这里只做两件事：读不到会话时退出登录；读取出错（断网 / Storage 被禁）时保持现状，
+  // 否则一次瞬时异常就会把人踢回登录页。
+  //
+  // 「读不到会话」还分两种情况：① 确实是新访客；② 老版本（persistSession:false 时期）
+  // 留下的登录态，本地有邀请码但没有安全会话。对 ② 用邀请码静默补建一次，
+  // 免得更新后被迫重新登录。
   useEffect(() => {
     let live = true
-    void supabase.auth.getSession().then(({ data }) => {
-      if (live && !data.session) setState(null)
-    })
+    void (async () => {
+      try {
+        const { data, error } = await supabase.auth.getSession()
+        if (!live || error) return
+        if (data.session) return
+
+        const raw = localStorage.getItem(KEY)
+        const cached = raw ? (JSON.parse(raw) as SessionState) : null
+        if (!cached?.code) {
+          setState(null)
+          return
+        }
+        await ensureAuthSession()
+        const { error: bindError } = await supabase.rpc('bind_app_identity', { p_code: cached.code })
+        if (bindError) throw bindError
+      } catch {
+        if (live) setState(null)
+      }
+    })()
     return () => { live = false }
   }, [])
 
@@ -122,14 +180,13 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     }
     if (!verified.ok) return false
 
-    // 数据库级隔离要求请求带 Supabase Auth JWT：登录时建立匿名会话并绑定身份。
-    const { error: authError } = await supabase.auth.signInAnonymously()
-    if (authError) throw new Error(`安全会话建立失败：${authError.message}`)
+    // 数据库级隔离要求请求带 Supabase Auth JWT：登录时建立（或复用）匿名会话并绑定身份。
+    await ensureAuthSession()
     const { error: bindError } = await supabase.rpc('bind_app_identity', { p_code: c })
     if (bindError) throw new Error(`身份绑定失败：${bindError.message}（请确认已执行 0052 迁移）`)
 
     if (verified.role === 'me') {
-      setState({ code: '', role: 'me', memberId: null, memberName: '', memberAvatar: '' })
+      setState({ code: '', role: 'me', memberId: null, memberName: '', memberAvatar: '', loginAt: Date.now() })
       return true
     }
     if (!verified.member_id) return false
@@ -141,6 +198,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       memberName: verified.member_name ?? '',
       memberAvatar: verified.member_avatar ?? '',
       memberGender: normalizeGender(verified.member_gender),
+      loginAt: Date.now(),
     })
     return true
   }, [])
@@ -279,6 +337,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       memberName: state?.memberName ?? '',
       memberAvatar: state?.memberAvatar ?? '',
       memberGender: state?.memberGender ?? null,
+      loginAt: state?.loginAt ?? 0,
       code: state?.code ?? '',
       enter,
       setViewMember,
@@ -287,8 +346,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       setMyGender,
       logout,
     }),
-    [state, isAdmin, enter, setViewMember, setMyAvatar, setMyName, setMyGender, logout, idleExpired, clearIdleExpired]
-  )
+    [state, isAdmin, enter, setViewMember, setMyAvatar, setMyName, setMyGender, logout, idleExpired, clearIdleExpired]  )
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>
 }
