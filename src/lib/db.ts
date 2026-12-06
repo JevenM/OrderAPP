@@ -296,27 +296,40 @@ export async function insertLoginLocation(input: LoginLocationInput): Promise<vo
   if (error && !isMissingTable(error)) fail(error, '保存登录位置')
 }
 
-/** 轨迹页只查当前对 + 指定 owner + 本地日期，最多 500 点 */
+/**
+ * 轨迹页只查当前对 + 指定 owner；localDate 为 null 表示不限日期（至今全部）。
+ * 单日一次最多 500 点，全部档分页拉取并设上限，避免一次把整个库读进内存。
+ */
 export async function listLoginLocations(
   pair: readonly [string, string],
   ownerId: string,
-  localDate: string
+  localDate: string | null
 ): Promise<LoginLocationRow[]> {
   const [a, b] = couplePair(pair[0], pair[1])
-  const { data, error } = await supabase
-    .from('couple_login_locations')
-    .select('*')
-    .eq('member_a', a)
-    .eq('member_b', b)
-    .eq('owner_id', ownerId)
-    .eq('local_date', localDate)
-    .order('captured_at', { ascending: true })
-    .limit(500)
-  if (error) {
-    if (isMissingTable(error)) return []
-    fail(error, '读取位置轨迹')
+  const PAGE = 500
+  const MAX_ROWS = 3000
+  const result: LoginLocationRow[] = []
+  for (let from = 0; from < MAX_ROWS; from += PAGE) {
+    let query = supabase
+      .from('couple_login_locations')
+      .select('*')
+      .eq('member_a', a)
+      .eq('member_b', b)
+      .eq('owner_id', ownerId)
+      .order('captured_at', { ascending: true })
+      .order('id', { ascending: true })
+      .range(from, from + PAGE - 1)
+    if (localDate) query = query.eq('local_date', localDate)
+    const { data, error } = await query
+    if (error) {
+      if (isMissingTable(error)) return []
+      fail(error, '读取位置轨迹')
+    }
+    const rows = (data ?? []) as LoginLocationRow[]
+    result.push(...rows)
+    if (rows.length < PAGE) break
   }
-  return (data ?? []) as LoginLocationRow[]
+  return result
 }
 
 export async function saveDish(dish: Partial<Dish> & { name: string }): Promise<void> {

@@ -16,7 +16,7 @@ import { ModuleFlagsProvider, useModuleFlags } from './store/moduleFlags'
 import { UnreadProvider, useUnread } from './store/unread'
 import { MembersProvider, useMembers } from './store/members'
 import { FriendsProvider, useFriends } from './store/friends'
-import { LocationSettingsProvider, useLocationSettings } from './store/locationSettings'
+import { LocationSettingsProvider } from './store/locationSettings'
 import { pushDueMealReports } from './lib/mealReportNotify'
 import FeedNotifyPanel from './components/FeedNotifyPanel'
 import TogetherStatus from './components/TogetherStatus'
@@ -280,7 +280,6 @@ function Layout() {
   const unread = useUnread()
   const { open: openChangelog } = useChangelog()
   const { isEnabled } = useModuleFlags()
-  const { canViewTrack } = useLocationSettings()
   const toast = useToast()
   const [menu, setMenu] = useState<'member' | 'more' | 'feed' | null>(null)
   const [profileOpen, setProfileOpen] = useState(false)
@@ -318,8 +317,7 @@ function Layout() {
       ? [
           { to: '/dining', label: '干饭' },
           ...(ENABLE_FRIENDS ? [{ to: '/couple', label: '互动' }] : []),
-          // 管理员按情侣对开启单向可见后，被授权方才多一个「轨迹」tab
-          ...(canViewTrack ? [{ to: '/location-track', label: '轨迹' }] : []),
+          // 位置轨迹入口在互动模块里（仅有可见权限时显示），底栏不再单独占一格
         ]
       : [
           { to: '/admin/orders', label: '订单', badge: unread.orders },

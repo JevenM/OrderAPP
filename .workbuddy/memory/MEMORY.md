@@ -31,7 +31,7 @@
 - 位置相关（迁移 0050，v2.3.0）：`couple_login_locations` 每次登录一个点（`event_key` 唯一，`local_date` 用本地日期），`couple_location_visibility` 每对一行同时存双向可见开关与 `together_*` 会话状态；**管理员只写 `a_sees_b/b_sees_a`，会话只写 `together_*`**，必须按列更新。`TogetherStatus` 五态：pending 阶段绝不显示距离，只有 accepted 且双端 2 分钟位置有效才显示；过期要惰性清理。`together_locations` 无 pair 列，realtime 除传 pair 外还要按 `member_id` 白名单兜底。
 - **登录定位采集只认真实登录**：`store/session.tsx` 中管理员切到某个她视角时保留了管理员的 `code:''`，因此 `LoginLocationCapture` 必须用 `role==='her' && code!==''` 排除代看误采集。浏览器拒绝/超时/非 HTTPS 一律静默跳过；WGS-84 存库、GCJ-02 只在渲染时转换。
 - **地图合规**：只允许腾讯/高德/百度/天地图，本项目选高德 JS API 2.0。Key 与安全密钥由用户自行填入 `src/lib/amap.ts`（当前已填好，是用户明确选择；不要写进记忆/文档正文）。`isAmapKeyConfigured()` 检测未配置就不注入 SDK。`mapStyle` 必须是 `amap://styles/dark|light`；折线/标记用 `new AMap.LngLat(lng,lat)`；2021-12-02 后的 Key 必须在 SDK 加载前设置 `window._AMapSecurityConfig.securityJsCode`。**新增部署域名必须同步加入高德 Key 白名单**，否则报 `INVALID_USER_SCODE`。
-- 轨迹页是「权限控制的独立底栏 tab」，不是 CouplePage 模块，**不要给 `modules.ts` 新增 ModuleKey**；入口显隐由 `useLocationSettings().canViewTrack` 决定。
+- 位置轨迹入口在 **CouplePage 互动模块**（`modules.ts` 的 `locationTrack`，`newIn: '2.3.4'`），不是底栏 tab；路由 `/location-track` 只留作直达兼容。`LocationTrackPage` 带 `embedded` / `partnerName` 两个 prop，嵌模块时不再套页面级 max-w/padding。入口除了管理员模块开关，还必须有 `useLocationSettings().canViewTrack`；CouplePage 用 `moduleEnabled` 包装 `isEnabled` 统一过滤网格、深链与失权回退。轨迹三档：今天 / 指定日期 / 至今全部；`listLoginLocations` 的 `localDate=null` 表示不限日期并分页（500/页，上限 3000），全部档标记只取每天首点+末点，折线画全部点。
 
 ## 协作偏好（用户 2026-11-26 明确）
 - **Logo 方案已由用户自行选定**，`icon-options/` 六个方案不再是待决项，以后不要再提、也不要主动询问。

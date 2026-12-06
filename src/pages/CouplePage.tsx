@@ -165,6 +165,7 @@ const YearReviewBoard = lazy(() => import('../components/couple/YearReviewBoard'
 const MealReportBoard = lazy(() => import('../components/couple/MealReportBoard'))
 const CoupleGoals = lazy(() => import('../components/couple/CoupleGoals'))
 const DishRankBoard = lazy(() => import('../components/couple/DishRankBoard'))
+const LocationTrackPage = lazy(() => import('./LocationTrackPage'))
 const LazyFallback = <div className="flex min-h-40 items-center justify-center text-xs text-slate-400">加载中…</div>
 import {
   LOVE_TREE_LOOKBACK,
@@ -194,6 +195,7 @@ import {
   wufuProtectedCells,
 } from '../lib/coupleGameRules'
 import { useFriends } from '../store/friends'
+import { useLocationSettings } from '../store/locationSettings'
 import { useModuleFlags } from '../store/moduleFlags'
 import { useSession } from '../store/session'
 
@@ -1339,6 +1341,12 @@ export default function CouplePage() {
   const noticeQuizId = searchParams.get('quiz')
   const { memberId, memberName, isAdmin } = useSession()
   const { isEnabled } = useModuleFlags()
+  const { canViewTrack } = useLocationSettings()
+  // 位置轨迹除管理员模块开关外，还必须有管理员授权的单向可见权限才出现
+  const moduleEnabled = useCallback(
+    (key: ModuleKey) => isEnabled(key) && (key !== 'locationTrack' || canViewTrack),
+    [isEnabled, canViewTrack]
+  )
   const { friends } = useFriends()
   // 选「另一个」成员作对方：排除自己，避免管理员切到某成员视角时 friendId 取到自己（自己配自己 → 数据为空）
   const selectedFriend = friends.find((f) => f.memberId !== '__admin__' && f.memberId !== memberId)
@@ -2129,10 +2137,13 @@ export default function CouplePage() {
           { id: 'review', icon: '📊', title: '年度回顾', detail: '痕迹生成年度账单' },
           { id: 'mealReport', icon: '🍚', title: '三餐总结报告', detail: '报告吃饭偏好与建议' },
           { id: 'dishRank', icon: '🔥', title: '我们的常点榜', detail: '经常点的菜与今晚推荐' },
+          ...(canViewTrack
+            ? [{ id: 'locationTrack', icon: '🗺️', title: '位置轨迹', detail: `按日期查看 ${friendName} 的登录点` }]
+            : []),
         ],
       },
     ],
-    [loveUnlocked, gridCounts, quizTotalQuestions.length, truthPromptPool.length, weddingDoneCount, weddingTotal]
+    [loveUnlocked, gridCounts, quizTotalQuestions.length, truthPromptPool.length, weddingDoneCount, weddingTotal, canViewTrack, friendName]
   )
   /** 相册只收这两个人的带图动态；引用稳定，避免子组件重复打网络 */
   const albumFriendIds = useMemo(() => (friendId ? [friendId] : []), [friendId])
@@ -2942,22 +2953,22 @@ export default function CouplePage() {
     )
     // 同步抉择揭晓通知：点铃铛直达时，先打开同步抉择模块并高亮，再弹出揭晓弹窗（quiz 参数由关闭弹窗时清理）
     if (quizId) {
-      if (isEnabled('quiz')) {
+      if (moduleEnabled('quiz')) {
         setActiveModule('quiz')
         if (focus) setModuleFocus(true)
       }
       return
     }
     // 只允许进入「存在的模块」且管理员没有关掉的模块（通知深链也受模块开关约束）
-    if (!COUPLE_MODULE_KEYS.includes(module as ModuleKey) || !isEnabled(module as ModuleKey)) return
+    if (!COUPLE_MODULE_KEYS.includes(module as ModuleKey) || !moduleEnabled(module as ModuleKey)) return
     setActiveModule(module)
     if (focus) setModuleFocus(true)
-  }, [searchParams, setSearchParams, isEnabled])
+  }, [searchParams, setSearchParams, moduleEnabled])
 
-  // 正在看某个模块时被管理员关掉 → 立刻退回互动入口页，避免留下不可用的界面
+  // 正在看某个模块时被管理员关掉 / 授权被撤销 → 立刻退回互动入口页，避免留下不可用的界面
   useEffect(() => {
-    if (activeModule && !isEnabled(activeModule as ModuleKey)) setActiveModule(null)
-  }, [activeModule, isEnabled])
+    if (activeModule && !moduleEnabled(activeModule as ModuleKey)) setActiveModule(null)
+  }, [activeModule, moduleEnabled])
 
   // 打开过的模块登记为「已知晓」：入口卡片的 NEW 角标不再显示（含通知深链进入）
   useEffect(() => {
@@ -4913,7 +4924,7 @@ export default function CouplePage() {
           <WarmthCard memberId={memberId} friendId={friendId} />
           <CoupleModuleGrid
             sections={moduleSections}
-            isEnabled={isEnabled}
+            isEnabled={moduleEnabled}
             onSelect={setActiveModule}
             recent={recentForGrid}
           />
@@ -7344,6 +7355,11 @@ export default function CouplePage() {
               myName={memberName || '我'}
               friendName={friendName}
             />
+          )}
+          {activeModule === 'locationTrack' && canViewTrack && (
+            <div id="couple-active-module" className={`space-y-4${moduleFocus ? ' module-focus' : ''}`}>
+              <LocationTrackPage embedded partnerName={friendName} />
+            </div>
           )}
           </Suspense>
 

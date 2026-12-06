@@ -22,6 +22,7 @@ export type ModuleKey =
   | 'mealReport'
   | 'goals'
   | 'dishRank'
+  | 'locationTrack'
   | 'scratch'
   | 'star2048'
   | 'animalmatch'
@@ -76,6 +77,7 @@ export const MODULE_DEFS: ModuleDef[] = [
   { key: 'mealReport', icon: '🍚', title: '三餐总结报告', desc: '月报 / 半年报 / 年报，分析吃饭偏好与习惯并给建议，到期自动推送', group: 'couple', newIn: '2.0.8' },
   { key: 'goals', icon: '🌱', title: '共建目标', desc: '存钱、旅行、习惯，一起把日子过成想要的样子', group: 'couple', newIn: '2.2.0' },
   { key: 'dishRank', icon: '🔥', title: '我们的常点榜', desc: '近半年最常点的菜，按餐次推荐今晚吃什么', group: 'couple', newIn: '2.2.0' },
+  { key: 'locationTrack', icon: '🗺️', title: '位置轨迹', desc: '按日期查看对方今天的或历史的登录位置轨迹', group: 'couple', newIn: '2.3.4' },
   { key: 'scratch', icon: '🎫', title: '情侣刮刮乐', desc: '手指刮开卡片赢奖励', group: 'game' },
   { key: 'star2048', icon: '✨', title: '星尘 2048', desc: '星空配色 2048，滑动合并方块，', group: 'game' },
   { key: 'animalmatch', icon: '🐾', title: '动物世界消消乐', desc: '羊了个羊式多层遮挡三消', group: 'game' },

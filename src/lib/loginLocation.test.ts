@@ -3,7 +3,9 @@ import {
   buildEventKey,
   isValidCoordinate,
   localDateOf,
+  selectMarkerRows,
   toTrackPoints,
+  trackDateFilter,
   type LoginLocationRow,
 } from './loginLocation'
 
@@ -52,5 +54,23 @@ describe('登录位置采集', () => {
     expect(points.map((p) => p.eventKey)).toEqual(['B:1', 'B:3'])
     expect(points[0].lng).toBeCloseTo(116.4136, 3)
     expect(points[0].at).toBe(row({}).client_at)
+  })
+
+  it('时间范围正确映射到本地日期（全部为 null）', () => {
+    expect(trackDateFilter('today', '2026-12-01', '2026-12-05')).toBe('2026-12-05')
+    expect(trackDateFilter('date', '2026-12-01', '2026-12-05')).toBe('2026-12-01')
+    expect(trackDateFilter('date', '', '2026-12-05')).toBe('2026-12-05')
+    expect(trackDateFilter('all', '2026-12-01', '2026-12-05')).toBeNull()
+  })
+
+  it('至今全部的标记点只取每天首点与全局末点', () => {
+    const rows = [
+      row({ id: '1', local_date: '2026-12-04', event_key: 'B:1' }),
+      row({ id: '2', local_date: '2026-12-04', event_key: 'B:2' }),
+      row({ id: '3', local_date: '2026-12-05', event_key: 'B:3' }),
+      row({ id: '4', local_date: '2026-12-05', event_key: 'B:4' }),
+    ]
+    expect(selectMarkerRows(rows, 'all').map((r) => r.event_key)).toEqual(['B:1', 'B:3', 'B:4'])
+    expect(selectMarkerRows(rows, 'today')).toHaveLength(4)
   })
 })
