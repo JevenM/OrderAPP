@@ -2087,8 +2087,8 @@ export default function CouplePage() {
           { id: 'love', icon: '💌', title: '今日情话', detail: loveUnlocked ? '今日已解锁' : '完成三餐打卡解锁' },
           { id: 'chat', icon: '💬', title: '甜蜜留言', detail: `${gridCounts.messages} 条留言` },
           { id: 'wish', icon: '🎁', title: '秘密心愿', detail: `${gridCounts.wishes} 个心愿` },
-          { id: 'goals', icon: '🌱', title: '共建目标', detail: '存钱 / 旅行 / 习惯，一起往前' },
-          { id: 'points', icon: '🏪', title: '爱的积分小卖部', detail: '一起赚分，兑换对方做一件事' },
+          { id: 'goals', icon: '🌱', title: '共建目标', detail: '存钱 / 旅行 / 习惯' },
+          { id: 'points', icon: '🏪', title: '爱的积分小卖部', detail: '赚分，兑换一件事' },
         ],
       },
       {
@@ -7363,7 +7363,7 @@ export default function CouplePage() {
             />
           )}
           {activeModule === 'puzzle' && (
-            <PuzzleBoard memberId={memberId} friendId={friendId} friendName={friendName} />
+            <PuzzleBoard memberId={memberId} friendId={friendId} myName={memberName || '我'} friendName={friendName} />
           )}
           {activeModule === 'points' && (
             <PointShop

@@ -2,7 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ensureCoupleDoodle,
   getCoupleDoodle,
+  notifyDoodleTurn,
   resetCoupleDoodle,
+  saveDoodleStrokes,
   submitDoodleTurn,
   type DoodleRow,
 } from '../../lib/db'
@@ -17,6 +19,7 @@ import {
   doodleSide,
   isMyTurn,
   toCanvasPoint,
+  turnStrokesOf,
   type DoodleStroke,
 } from '../../lib/doodle'
 import { POLL, useRealtime } from '../../lib/realtime'
@@ -31,7 +34,8 @@ const MAX_ROUNDS = Math.ceil(DOODLE_MAX_STROKES / DOODLE_STROKES_PER_TURN)
 /**
  * 接力画画：一张画布，两人轮流各画最多 3 笔。
  *
- * 不需要同时在线：轮到谁就谁画，交棒后对方下次打开接着画。
+ * 不需要同时在线：落笔即自动保存到数据库（不再等交棒），换设备 / 换浏览器
+ * 打开都能看到完整画面；交棒只负责把轮主交给对方，并给 TA 落一条铃铛提醒。
  * 数据只有一行（couple_doodles），笔画是量化后的整数坐标，不存图片。
  */
 export default function DoodleBoard({
@@ -54,7 +58,9 @@ export default function DoodleBoard({
 
   const [row, setRow] = useState<DoodleRow | null>(null)
   const [loading, setLoading] = useState(true)
-  const [draft, setDraft] = useState<DoodleStroke[]>([])
+  /** 正在保存中的整幅笔画（乐观渲染用）：保存成功后并入 row，失败就丢弃重拉 */
+  const [pending, setPending] = useState<DoodleStroke[] | null>(null)
+  const [saving, setSaving] = useState(false)
   const [color, setColor] = useState(0)
   const [widthIdx, setWidthIdx] = useState(1)
   const [submitting, setSubmitting] = useState(false)
@@ -64,19 +70,26 @@ export default function DoodleBoard({
   const pointsRef = useRef<number[]>([])
   const drawingRef = useRef(false)
   const rowRef = useRef<DoodleRow | null>(null)
-  const draftRef = useRef<DoodleStroke[]>([])
+  /** 渲染用的最新笔画（落库的 + 保存中的），画笔实时绘制也读它 */
+  const strokesRef = useRef<DoodleStroke[]>([])
   const rafRef = useRef(0)
   /** 已经为哪一对建过画布（pair 的 key），换对时重置 */
   const bootedRef = useRef('')
 
   rowRef.current = row
-  draftRef.current = draft
 
   const side = pair ? doodleSide(pair[0], pair[1], memberId) : 'a'
   const myTurn = isMyTurn(row?.turn_owner ?? null, memberId)
-  const full = doodleFull(row?.strokes ?? [])
-  const rounds = doodleRounds(row?.strokes ?? [])
-  const remainingSlots = Math.max(0, DOODLE_STROKES_PER_TURN - draft.length)
+  /** 画布内容 = 已保存的笔画 + 正在保存中的笔画（乐观显示） */
+  const strokes = pending ?? row?.strokes ?? []
+  strokesRef.current = strokes
+  const full = doodleFull(strokes)
+  const rounds = doodleRounds(strokes)
+  /** 本轮已画笔数从「数组末尾连续同侧」推出来，换设备也一致 */
+  const turnCount = turnStrokesOf(strokes, side)
+  const remainingSlots = Math.max(0, DOODLE_STROKES_PER_TURN - turnCount)
+  /** 只能撤销「数组最后一笔且是我画的」——严格交替轮次下这一定是本轮刚画的 */
+  const canUndo = myTurn && !full && !saving && !submitting && strokes.length > 0 && strokes[strokes.length - 1]?.m === side
 
   const paint = useCallback(() => {
     const canvas = canvasRef.current
@@ -88,7 +101,7 @@ export default function DoodleBoard({
     ctx.lineJoin = 'round'
     ctx.lineCap = 'round'
 
-    const all = [...(rowRef.current?.strokes ?? []), ...draftRef.current]
+    const all = strokesRef.current
     const scale = CANVAS_SIZE / 999
     for (const stroke of all) {
       if (stroke.p.length < 4) continue
@@ -121,10 +134,10 @@ export default function DoodleBoard({
     })
   }, [paint])
 
-  // 数据或草稿变化都重绘一次
+  // 数据或保存中的笔画变化都重绘一次
   useEffect(() => {
     schedulePaint()
-  }, [row, draft, schedulePaint])
+  }, [row, pending, schedulePaint])
 
   useEffect(() => () => {
     if (rafRef.current) cancelAnimationFrame(rafRef.current)
@@ -140,7 +153,7 @@ export default function DoodleBoard({
       const key = pair.join(':')
       if (bootedRef.current !== key) {
         bootedRef.current = key
-        setDraft([])
+        setPending(null)
       }
       if (!silent) setLoading(true)
       try {
@@ -176,9 +189,34 @@ export default function DoodleBoard({
     return toCanvasPoint(x, y)
   }
 
+  /** 把整幅笔画写回数据库（落笔 / 撤销共用）：乐观渲染，撞车就重拉 */
+  const commit = useCallback(
+    async (next: DoodleStroke[]) => {
+      const base = rowRef.current
+      if (!base) return
+      setPending(next)
+      setSaving(true)
+      try {
+        const ok = await saveDoodleStrokes({ row: base, strokes: next })
+        if (ok) {
+          setRow({ ...base, strokes: next, rev: base.rev + 1, updated_at: new Date().toISOString() })
+        } else {
+          toast.show('对方刚动了画布，已经同步成最新画面')
+          await load(true)
+        }
+      } catch (e) {
+        toast.show(e instanceof Error ? e.message : '保存笔画失败', 'err')
+      } finally {
+        setPending(null)
+        setSaving(false)
+      }
+    },
+    [load, toast]
+  )
+
   const onDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (!myTurn || full || submitting) return
-    if (draft.length >= DOODLE_STROKES_PER_TURN) return
+    if (!myTurn || full || saving || submitting) return
+    if (turnCount >= DOODLE_STROKES_PER_TURN) return
     drawingRef.current = true
     pointsRef.current = pointerPoint(e)
     e.currentTarget.setPointerCapture(e.pointerId)
@@ -205,26 +243,33 @@ export default function DoodleBoard({
     drawingRef.current = false
     const points = pointsRef.current
     pointsRef.current = []
-    if (points.length >= 4) {
+    if (points.length >= 4 && rowRef.current && !saving) {
       const stroke: DoodleStroke = { p: points, c: color, w: widthIdx, m: side }
-      setDraft((prev) =>
-        prev.length >= DOODLE_STROKES_PER_TURN ? prev : appendStroke(prev, stroke)
-      )
+      void commit(appendStroke(strokesRef.current, stroke))
     }
     schedulePaint()
   }
 
+  /** 撤销最后一笔（一定是我画的）：直接从数据库里删掉这一笔 */
+  const undo = () => {
+    if (!canUndo) return
+    void commit(strokesRef.current.slice(0, -1))
+  }
+
   const submit = async () => {
-    if (!row || !pair || !memberId || !myTurn || submitting) return
+    if (!row || !pair || !memberId || !myTurn || submitting || saving) return
     setSubmitting(true)
     try {
       const other = pair[0] === memberId ? pair[1] : pair[0]
-      const ok = await submitDoodleTurn({ row, strokes: draft, nextTurnOwner: other })
-      setDraft([])
-      if (!ok) toast.show('对方刚交棒了，已经同步成最新画面')
+      // 笔画已经落笔即存，交棒只负责把轮主交给对方
+      const ok = await submitDoodleTurn({ row, strokes: [], nextTurnOwner: other })
+      if (!ok) {
+        toast.show('对方刚交棒了，已经同步成最新画面')
+      } else {
+        void notifyDoodleTurn(other, myName)
+        toast.show(`这一棒交给 ${friendName} 了，TA 会收到铃铛提醒`)
+      }
       await load(true)
-      if (ok && draft.length === 0) toast.show(`轮给 ${friendName} 了`)
-      else if (ok) toast.show(`这一棒交给 ${friendName} 了`)
     } catch (e) {
       toast.show(e instanceof Error ? e.message : '交棒失败', 'err')
     } finally {
@@ -237,7 +282,6 @@ export default function DoodleBoard({
     if (!(await confirm('清空这块画布，重新开始？已经画的内容会全部消失'))) return
     try {
       const ok = await resetCoupleDoodle(row, memberId)
-      setDraft([])
       if (!ok) toast.show('对方刚动过画布，已经刷新')
       await load(true)
     } catch (e) {
@@ -262,7 +306,7 @@ export default function DoodleBoard({
           <div className="min-w-0">
             <h3 className="font-semibold">🎨 接力画画</h3>
             <p className="mt-0.5 text-[11px] text-slate-400">
-              一人一轮最多 3 笔，交棒后轮到 {friendName}；不用同时在线
+              一人一轮最多 3 笔，落笔自动保存，换设备也不丢；交棒后轮到 {friendName}
             </p>
           </div>
           <span className="chip shrink-0 border-brand-200 bg-brand-50 text-brand-600">
@@ -280,7 +324,9 @@ export default function DoodleBoard({
           {full
             ? '画满 48 笔啦，可以点「重开」换一张新画布'
             : myTurn
-              ? `轮到你画了，这一轮还能画 ${remainingSlots} 笔`
+              ? turnCount >= DOODLE_STROKES_PER_TURN
+                ? `这一轮 ${DOODLE_STROKES_PER_TURN} 笔画完了，交棒给 ${friendName} 吧`
+                : `轮到你画了，这一轮还能画 ${remainingSlots} 笔`
               : `等 ${friendName} 交棒，TA 画完会自动同步过来`}
         </div>
 
@@ -341,28 +387,24 @@ export default function DoodleBoard({
           <button
             type="button"
             className="btn flex-1"
-            disabled={!myTurn || submitting || full}
+            disabled={!myTurn || submitting || saving || full}
             onClick={() => void submit()}
           >
-            {submitting ? '交棒中…' : draft.length > 0 ? `交棒给 ${friendName}（${draft.length} 笔）` : '这一轮不画，直接交棒'}
+            {submitting ? '交棒中…' : saving ? '保存中…' : `交棒给 ${friendName}，轮到 TA 画`}
           </button>
           <button type="button" className="btn-ghost" onClick={() => void restart()}>
             重开
           </button>
         </div>
 
-        {draft.length > 0 && (
-          <button
-            type="button"
-            className="text-2xs text-slate-400 underline"
-            onClick={() => setDraft([])}
-          >
-            撤销本轮还没交棒的 {draft.length} 笔
+        {canUndo && (
+          <button type="button" className="text-2xs text-slate-400 underline" onClick={undo}>
+            撤销我的最后一笔
           </button>
         )}
 
         <p className="text-2xs leading-relaxed text-slate-400">
-          {myName} 和 {friendName} 共用这一块画布，笔画只存坐标（不占存储），换设备也不会变形。
+          {myName} 和 {friendName} 共用画布，笔画只存坐标（不占存储）。
         </p>
       </section>
 

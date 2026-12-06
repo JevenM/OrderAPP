@@ -32,6 +32,7 @@ export type { LoginLocationRow } from '../loginLocation'
 export type { PairLocationSettings, TogetherState } from '../locationVisibility'
 
 import { normalizeCheckins, type GoalKind, type GoalStatus } from '../goals'
+import { ADMIN_MEMBER, scopeMemberIds, type MemberKey } from '../memberScope'
 import {
   longestStreak,
   type TimeCapsule,
@@ -660,6 +661,14 @@ export type CoupleWish = {
 export function couplePair(userA: string, userB: string): [string, string] {
   return userA < userB ? [userA, userB] : [userB, userA]
 }
+
+/**
+ * 管理员没有 members 记录，他的三餐 / 订单 / 动态的 member_id 都是空。
+ * 客户端里用 '__admin__' 这个哨兵代表「管理员本人」，取数时翻译成 `member_id is null`。
+ * 翻译逻辑本身在 lib/memberScope（纯函数 + 单测），这里只做转出，保持旧的导入路径可用。
+ */
+export { ADMIN_MEMBER, scopeMemberIds }
+export type { MemberKey }
 
 /** 心愿列表需要的列（不含 created_at 之外的冗余字段） */
 const WISH_COLUMNS = 'id, owner_id, member_a, member_b, text, owner_name, created_at'
@@ -2121,6 +2130,80 @@ export async function notifyGomokuNew(recipient: string, senderName: string): Pr
   await insertFeedNotices([recipient], { sender_name: senderName, type: 'gomoku', post_id: null, title: '⚫ 五子棋新棋局开好啦', body: `${senderName} 创建了五子棋棋局，快去互动空间看看吧～` })
 }
 
+/**
+ * 轮次提醒（接力画画 / 拼图接力）：轮到对方时落一条铃铛通知。
+ * 与对局类（board/mines/wufu/gomoku/dice）不同：不跳过在线用户 ——
+ * 这两个玩法大多在「两人不同时在线」时推进，在线也可能停在饭圈或三餐页，
+ * 按在线分流会漏掉提醒，对方就一直卡在「等 TA」。
+ * 防刷屏：同类型已有未读通知时只更新标题/正文/时间，不新插一行。
+ */
+async function bumpTurnNotice(
+  recipient: string,
+  notice: { type: FeedNoticeType; sender_name: string; title: string; body: string }
+): Promise<void> {
+  const target = recipient === ADMIN_MEMBER ? ME_KEY : recipient
+  if (!target) return
+  try {
+    const { data: existing } = await supabase
+      .from('feed_notifications')
+      .select('id')
+      .eq('recipient', target)
+      .eq('type', notice.type)
+      .is('read_at', null)
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle()
+    if (existing) {
+      await supabase
+        .from('feed_notifications')
+        .update({ ...notice, created_at: new Date().toISOString() })
+        .eq('id', existing.id)
+      return
+    }
+    await insertFeedNotices([target], { ...notice, post_id: null })
+  } catch (error) {
+    console.warn('写入轮次提醒失败', error)
+  }
+}
+
+/** 接力画画交棒：提醒对方来画 */
+export async function notifyDoodleTurn(recipient: string, senderName: string): Promise<void> {
+  if (!recipient) return
+  await bumpTurnNotice(recipient, {
+    type: 'doodle',
+    sender_name: senderName,
+    title: '🎨 轮到你画画了',
+    body: `${senderName} 交棒了，快去互动空间 → 接力画画接着画三笔～`,
+  })
+}
+
+/** 拼图接力归位一块：提醒对方放下一块（进度直接写进通知，不用点进去猜） */
+export async function notifyPuzzleTurn(
+  recipient: string,
+  senderName: string,
+  placed: number,
+  total: number
+): Promise<void> {
+  if (!recipient) return
+  await bumpTurnNotice(recipient, {
+    type: 'puzzle',
+    sender_name: senderName,
+    title: '🧩 轮到你拼图了',
+    body: `${senderName} 放上了一块（${placed}/${total}），快去互动空间 → 拼图接力点下一块～`,
+  })
+}
+
+/** 拼图完成：提醒对方来看成品 */
+export async function notifyPuzzleDone(recipient: string, senderName: string): Promise<void> {
+  if (!recipient) return
+  await bumpTurnNotice(recipient, {
+    type: 'puzzle',
+    sender_name: senderName,
+    title: '🎉 拼图拼完整啦',
+    body: `${senderName} 放上了最后一块，快去互动空间看看我们的成品～`,
+  })
+}
+
 /* ------------------------------ 情侣坦克大战（同种子竞速） ------------------------------ */
 
 export interface TankProgress {
@@ -3197,9 +3280,10 @@ export async function listAlbumPosts(viewer: AlbumViewer, limit = 300): Promise<
     // 共同相册只收「我们俩」的照片：member_id 必须落在当前绑定的情侣对内。
     // 旧版用 author.eq.me 兜底会把管理员发的全站动态塞进每一对情侣的相册，
     // 多对情侣共用时属于越界读取，这里改为严格按成员归属过滤。
-    const pair = [...new Set([viewer.memberId, ...friendIds].filter((id): id is string => !!id && id !== '__admin__'))]
-    if (!pair.length) return []
-    query = query.in('member_id', pair)
+    // '__admin__' 代表管理员本人，他的照片没有 member_id，按「无归属」一并算进来。
+    const ids = [...new Set([viewer.memberId ?? ADMIN_MEMBER, ...friendIds])]
+    if (!ids.length) return []
+    query = scopeMemberIds(query, ids)
   }
   const { data, error } = await query
   if (error) {
@@ -3270,15 +3354,20 @@ export async function loadYearReview(
     ),
     // posts / meals 没有情侣对字段，唯一归属依据是 member_id：
     // 必须限定在当前绑定的两个人，否则多对情侣会把别人的照片与打卡算进自己的回顾。
-    // member_id 为空的早期记录无法判定归属，一律不计入（见迁移 0048 的可选回填）。
+    // 管理员那一半没有成员记录（member_id 为空），由 scopeMemberIds 统一折算。
     reviewCount(
-      supabase.from('posts').select('id', { count: 'exact', head: true })
-        .neq('photo_url', '').in('member_id', [userA, userB])
-        .gte('created_at', start).lt('created_at', end)
+      scopeMemberIds(
+        supabase.from('posts').select('id', { count: 'exact', head: true })
+          .neq('photo_url', '')
+          .gte('created_at', start).lt('created_at', end),
+        [userA, userB]
+      )
     ),
     // 一年两人最多 4 餐 × 2 × 366 = 2928 行，留足余量避免截断
-    supabase.from('meals').select('day').in('member_id', [userA, userB])
-      .gte('day', start).lt('day', end).limit(5000),
+    scopeMemberIds(
+      supabase.from('meals').select('day').gte('day', start).lt('day', end),
+      [userA, userB]
+    ).limit(5000),
   ])
 
   result.messages = messages
@@ -3440,10 +3529,15 @@ export async function deleteOrder(id: string): Promise<void> {
 
 /* ------------------------------ 三餐记录 ------------------------------ */
 
+/**
+ * 取某个人在若干天的三餐记录。
+ * @param memberId 成员 id；传 null / '__admin__' 表示「管理员本人」（记录没有归属）；
+ *                 不传则不限成员（只有管理端全量列表会这样用）
+ */
 export async function listMealsRange(days: string[], memberId?: string | null): Promise<Meal[]> {
   if (!days.length) return []
   let query = supabase.from('meals').select('*').in('day', days)
-  if (memberId) query = query.eq('member_id', memberId)
+  if (memberId !== undefined) query = scopeMemberIds(query, [memberId])
   const { data, error } = await query.order('created_at', { ascending: true })
   if (error) fail(error, '加载三餐记录')
   return (data ?? []) as Meal[]
@@ -3465,17 +3559,19 @@ export interface MealCompletionRow {
  * 隔离口径：meals 没有情侣对字段，只能按 member_id 限定到绑定的两个人；
  * member_id 为空的早期记录无法判定归属，一律不取（可选回填见迁移 0048）。
  */
-export async function listMealsForPeriod(start: string, end: string, pair: readonly [string, string]): Promise<Meal[]> {
+export async function listMealsForPeriod(
+  start: string,
+  end: string,
+  pair: readonly [string, string]
+): Promise<Meal[]> {
   if (!pair[0] || !pair[1] || pair[0] === pair[1]) return []
   const [a, b] = couplePair(pair[0], pair[1])
-  const { data, error } = await supabase
-    .from('meals')
-    .select('*')
-    .in('member_id', [a, b])
-    .gte('day', start)
-    .lt('day', end)
-    .order('day', { ascending: true })
-    .limit(6000) // 一年两人最多 4 餐 × 2 × 366 = 2928 行，留足余量
+  // a/b 里可能混着 '__admin__'（管理员那一半没有成员记录），交给 scopeMemberIds 翻译
+  const query = scopeMemberIds(
+    supabase.from('meals').select('*').gte('day', start).lt('day', end),
+    [a, b]
+  )
+  const { data, error } = await query.order('day', { ascending: true }).limit(6000) // 一年两人最多 4 餐 × 2 × 366 = 2928 行，留足余量
   if (error) {
     if (isMissingTable(error)) return []
     fail(error, '加载三餐报告数据')
@@ -3483,9 +3579,13 @@ export async function listMealsForPeriod(start: string, end: string, pair: reado
   return (data ?? []) as Meal[]
 }
 
-export async function listMealCompletion(days: string[], members: string[]): Promise<MealCompletionRow[]> {
+export async function listMealCompletion(days: string[], members: MemberKey[]): Promise<MealCompletionRow[]> {
   if (!days.length || !members.length) return []
-  const { data, error } = await supabase.from('meals').select('day, slot, member_id').in('day', days).in('member_id', members)
+  const query = scopeMemberIds(
+    supabase.from('meals').select('day, slot, member_id').in('day', days),
+    members
+  )
+  const { data, error } = await query
   if (error) {
     if (isMissingTable(error)) return []
     fail(error, '加载打卡记录')
@@ -3502,9 +3602,13 @@ export async function upsertMeal(input: {
   note: string
   member_id: string | null
 }): Promise<void> {
-  let find = supabase.from('meals').select('id').eq('day', input.day).eq('slot', input.slot)
-  if (input.member_id) find = find.eq('member_id', input.member_id)
-  const { data: existing } = await find.maybeSingle()
+  // 归属必须精确：管理员（member_id 为空）以前会匹配到她那一条，
+  // 保存后整行 member_id 被改成空 → 她的打卡凭空消失，情侣页也就一直看不到。
+  const find = scopeMemberIds(
+    supabase.from('meals').select('id').eq('day', input.day).eq('slot', input.slot),
+    [input.member_id]
+  )
+  const { data: existing } = await find.order('created_at', { ascending: true }).limit(1).maybeSingle()
 
   const payload = {
     day: input.day,
@@ -3548,10 +3652,12 @@ export async function markMealRead(id: string): Promise<void> {
 /** 「我」把订单标记为「做好了」后，自动把她这顿同步成一条就餐记录（吃了） */
 export async function autoMealFromOrder(order: OrderWithItems): Promise<void> {
   const day = toDayStr(new Date(order.created_at))
-  // 若该餐次她已手动记录过，则不覆盖
-  let find = supabase.from('meals').select('id').eq('day', day).eq('slot', order.meal_slot)
-  if (order.member_id) find = find.eq('member_id', order.member_id)
-  const { data: existing } = await find.maybeSingle()
+  // 若该餐次她已手动记录过，则不覆盖（同样按 member_id 精确匹配，别把管理员的空归属行算进来）
+  const find = scopeMemberIds(
+    supabase.from('meals').select('id').eq('day', day).eq('slot', order.meal_slot),
+    [order.member_id ?? null]
+  )
+  const { data: existing } = await find.order('created_at', { ascending: true }).limit(1).maybeSingle()
   if (existing) return
   const content = order.items.map((i) => `${i.dish_name}×${i.qty}`).join('、') || order.note || '（她下的单）'
   const { error } = await supabase.from('meals').insert({
@@ -3742,7 +3848,7 @@ export async function createPost(input: {
   await notifyFeedPost(input.member_id, data.id, input.content.trim())
 }
 
-/** 她记录完三餐后自动发一条动态；同一天同一餐次只发一条，重复填写就更新 */
+/** 记录完三餐后自动发一条动态；同一天同一餐次只发一条，重复填写就更新 */
 export async function publishMealPost(input: {
   member_id: string | null
   day: string
@@ -3750,9 +3856,14 @@ export async function publishMealPost(input: {
   content: string
   photo_url: string
 }): Promise<void> {
-  let find = supabase.from('posts').select('id').eq('day', input.day).eq('meal_slot', input.slot).eq('author', 'her')
-  find = input.member_id ? find.eq('member_id', input.member_id) : find.is('member_id', null)
-  const { data: existing } = await find.maybeSingle()
+  // 管理员的三餐没有成员归属（member_id 为空），动态作者必须是 'me'：
+  // 之前一律写成 'her'，成员端的饭圈会把它当成「别人的动态」过滤掉，看起来就是对方打卡后自己什么也看不到。
+  const author: PostAuthor = input.member_id ? 'her' : 'me'
+  const find = scopeMemberIds(
+    supabase.from('posts').select('id').eq('day', input.day).eq('meal_slot', input.slot).eq('author', author),
+    [input.member_id]
+  )
+  const { data: existing } = await find.order('created_at', { ascending: true }).limit(1).maybeSingle()
 
   const payload = { content: input.content, photo_url: input.photo_url }
   if (existing) {
@@ -3765,7 +3876,7 @@ export async function publishMealPost(input: {
     return
   }
   const { data, error } = await supabase.from('posts').insert({
-    author: 'her' as PostAuthor,
+    author,
     member_id: input.member_id,
     day: input.day,
     meal_slot: input.slot,
@@ -3906,6 +4017,8 @@ export type FeedNoticeType =
   | 'countdown'
   | 'game-pass'
   | 'meal-report'
+  | 'doodle'
+  | 'puzzle'
 
 export interface FeedNotificationRow {
   id: string
@@ -3964,7 +4077,10 @@ async function insertFeedNotices(
   notice: Omit<FeedNotificationRow, 'id' | 'recipient' | 'read_at' | 'created_at'>,
   dedupeByPostId = false
 ): Promise<void> {
-  const unique = [...new Set(recipients.filter(Boolean))]
+  // 收件箱 key 统一成「成员 id」或 'me'：
+  // 客户端在「我」这一侧用的是 '__admin__' 哨兵，直接写进 recipient 会让对方永远查不到，
+  // 0052 之后的 RLS 也会直接拒掉（recipient 既不是我，也不是我的伴侣）。
+  const unique = [...new Set(recipients.filter(Boolean).map((id) => (id === ADMIN_MEMBER ? ME_KEY : id)))]
   if (!unique.length) return
   // 对局类（board / mines / wufu / gomoku / dice）通知：在线用户跳过写铃铛（前端弹窗已提示）。
   // 注意不要把 watermelon 放进来 —— 西瓜分是「对方给我加减分」的结果变更，没有对应的前端弹窗
@@ -4046,7 +4162,9 @@ async function notifyCoupleQuizReveal(recipient: string, historyId: string, titl
 export async function notifyFeedPost(memberId: string | null, postId: string, content: string): Promise<void> {
   try {
     const [name, audience] = await Promise.all([resolveActorName(memberId), feedAudience(memberId)])
-    await insertFeedNotices(audience, {
+    // 不再通知自己：管理员发帖时 audience 里含他自己的收件箱 'me'，会变成「自己发动态自己收提醒」
+    const targets = audience.filter((id) => id !== (memberId ?? ME_KEY))
+    await insertFeedNotices(targets, {
       sender_name: name,
       type: 'post',
       post_id: postId,
@@ -4089,6 +4207,9 @@ export async function notifyFeedComment(
     let recipient: string
     let title: string
     if (replyTo) {
+      // 注意：reply_to 存的是「定向可见的收件人成员 id」，不是评论的 uuid！
+      // （FeedPage 的定向回复按成员过滤可见性，addComment 直接把成员 id 写进 reply_to。）
+      // 所以收件人就是 replyTo 本身，别再拿它去 post_comments 查 id —— 查不到会让提醒永远发不出去。
       recipient = replyTo
       title = '回复了你'
     } else {
@@ -4256,9 +4377,16 @@ export async function deleteModuleFlag(key: string, memberId: string): Promise<v
 /* ------------------------------ 未读 ------------------------------ */
 
 export async function unreadCounts(): Promise<{ orders: number; meals: number; requests: number }> {
+  // 只统计「对方提交的」：管理员自己写的三餐 member_id 为空，
+  // 以前会被算进未读，于是他一保存就给自己弹一条「她记录了新的一餐」。
   const [o, m, r] = await Promise.all([
-    supabase.from('orders').select('id', { count: 'exact', head: true }).is('read_at', null).neq('status', 'cancelled'),
-    supabase.from('meals').select('id', { count: 'exact', head: true }).is('read_at', null),
+    supabase
+      .from('orders')
+      .select('id', { count: 'exact', head: true })
+      .is('read_at', null)
+      .not('member_id', 'is', null)
+      .neq('status', 'cancelled'),
+    supabase.from('meals').select('id', { count: 'exact', head: true }).is('read_at', null).not('member_id', 'is', null),
     supabase.from('dish_requests').select('id', { count: 'exact', head: true }).eq('status', 'pending'),
   ])
   return { orders: o.count ?? 0, meals: m.count ?? 0, requests: r.count ?? 0 }
@@ -4412,12 +4540,10 @@ export async function loadWarmthInput(
   const [meals, messages, board, mines, wufu, tank, wishes, truths, orders, posts] =
     await Promise.all([
       rowsOf<{ day: string; slot: MealSlot; member_id: string | null }>(() =>
-        supabase
-          .from('meals')
-          .select('day, slot, member_id')
-          .in('member_id', [a, b])
-          .gte('day', sinceDay)
-          .limit(2000)
+        scopeMemberIds(
+          supabase.from('meals').select('day, slot, member_id').gte('day', sinceDay),
+          [a, b]
+        ).limit(2000)
       ),
       rowsOf<{ created_at: string; sender_id: string; receiver_id: string }>(() =>
         supabase
@@ -4436,21 +4562,20 @@ export async function loadWarmthInput(
       pairTable('couple_wishes', 'created_at'),
       pairTable('couple_truth_dare', 'created_at'),
       rowsOf<{ created_at: string; status: OrderStatus; member_id: string | null }>(() =>
-        supabase
-          .from('orders')
-          .select('created_at, status, member_id')
-          .in('member_id', [a, b])
-          .neq('status', 'cancelled')
-          .gte('created_at', sinceIso)
-          .limit(400)
+        scopeMemberIds(
+          supabase
+            .from('orders')
+            .select('created_at, status, member_id')
+            .neq('status', 'cancelled')
+            .gte('created_at', sinceIso),
+          [a, b]
+        ).limit(400)
       ),
       rowsOf<{ created_at: string; member_id: string | null }>(() =>
-        supabase
-          .from('posts')
-          .select('created_at, member_id')
-          .in('member_id', [a, b])
-          .gte('created_at', sinceIso)
-          .limit(400)
+        scopeMemberIds(
+          supabase.from('posts').select('created_at, member_id').gte('created_at', sinceIso),
+          [a, b]
+        ).limit(400)
       ),
     ])
 
@@ -4589,12 +4714,15 @@ export async function listPairOrders(
 ): Promise<PairOrderRow[]> {
   const pair = couplePair(userA, userB)
   if (!pair[0] || !pair[1] || pair[0] === pair[1]) return []
-  const { data, error } = await supabase
-    .from('orders')
-    .select('id, meal_slot, status, created_at, member_id')
-    .in('member_id', [pair[0], pair[1]])
-    .neq('status', 'cancelled')
-    .gte('created_at', sinceIso)
+  // 管理员那一半没有成员记录（member_id 为空），交给 scopeMemberIds 一起取
+  const { data, error } = await scopeMemberIds(
+    supabase
+      .from('orders')
+      .select('id, meal_slot, status, created_at, member_id')
+      .neq('status', 'cancelled')
+      .gte('created_at', sinceIso),
+    [pair[0], pair[1]]
+  )
     .order('created_at', { ascending: false })
     .limit(limit)
   if (error) {

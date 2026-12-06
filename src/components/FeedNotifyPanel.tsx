@@ -6,7 +6,7 @@ import { useUnread, useUnreadBellCount } from '../store/unread'
 import { EmptyState, SkeletonList } from './States'
 import Pager from './Pager'
 
-const ICON: Record<string, string> = { post: '📸', like: '❤️', comment: '💬', reply: '↩️', quiz: '💞', truth: '🎲', together: '💕', chat: '💌', board: '🎯', mines: '💣', wufu: '♟️', gomoku: '⚫', watermelon: '🍉', dice: '🎲', love: '💌', 'love-unlocked': '💖', scratch: '🎫', countdown: '⏳', 'game-pass': '🎮', 'meal-report': '🍚' }
+const ICON: Record<string, string> = { post: '📸', like: '❤️', comment: '💬', reply: '↩️', quiz: '💞', truth: '🎲', together: '💕', chat: '💌', board: '🎯', mines: '💣', wufu: '♟️', gomoku: '⚫', tank: '💥', watermelon: '🍉', dice: '🎲', love: '💌', 'love-unlocked': '💖', scratch: '🎫', countdown: '⏳', 'game-pass': '🎮', 'meal-report': '🍚', doodle: '🎨', puzzle: '🧩' }
 /** 全部消息视图：一次只取最新的 30 条（不查全表总数），在这 30 条内本地分页 */
 const FULL_SIZE = 30
 /** 全部消息视图每页显示条数（30 条最新消息 → 最多 3 页） */
@@ -100,6 +100,15 @@ export default function FeedNotifyPanel({ identity, onClose }: { identity: strin
       navigate('/couple?module=wufu&focus=1')
     } else if (notice.type === 'gomoku') {
       navigate('/couple?module=gomoku&focus=1')
+    } else if (notice.type === 'tank') {
+      // 坦克大战开局：点击直达坦克大战模块（模块 key 是 tankbattle）
+      navigate('/couple?module=tankbattle&focus=1')
+    } else if (notice.type === 'doodle') {
+      // 接力画画交棒：点击直达画画模块
+      navigate('/couple?module=doodle&focus=1')
+    } else if (notice.type === 'puzzle') {
+      // 拼图接力轮次 / 完成：点击直达拼图模块
+      navigate('/couple?module=puzzle&focus=1')
     } else if (notice.type === 'watermelon') {
       navigate('/couple?module=watermelon&focus=1')
     } else if (notice.type === 'dice') {
@@ -115,6 +124,9 @@ export default function FeedNotifyPanel({ identity, onClose }: { identity: strin
     } else if (notice.type === 'meal-report') {
       // 三餐报告：直达互动页的报告模块；post_id 是去重业务键，不是动态 id，别当 post 跳饭圈
       navigate('/couple?module=mealReport&focus=1')
+    } else if (notice.type === 'comment' || notice.type === 'reply') {
+      // 评论 / 回复：进入被评论的那条动态（FeedPage 会滚动定位并高亮）
+      navigate(`/feed${notice.post_id ? `?post=${encodeURIComponent(notice.post_id)}` : ''}`)
     } else if (notice.type === 'together') {
       // 同在检测的入口 💕 就在顶栏，任何页面都有，留在当前页即可
     } else {

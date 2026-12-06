@@ -96,3 +96,18 @@ export function doodleRounds(strokes: readonly DoodleStroke[]): number {
 export function doodleFull(strokes: readonly DoodleStroke[]): boolean {
   return strokes.length >= DOODLE_MAX_STROKES
 }
+
+/**
+ * 当前轮次里「我这一侧」已经画了几笔：从末尾数连续同侧的笔画。
+ * 轮次严格交替（a→b→a…），同一轮的笔画一定都连在数组末尾，
+ * 所以这个算法在任何设备上算出来都一致 —— 落笔即存之后，
+ * 「本轮还能画几笔」不再依赖本地草稿，换设备也不会重置额度。
+ */
+export function turnStrokesOf(strokes: readonly DoodleStroke[], side: DoodleSide): number {
+  let count = 0
+  for (let i = strokes.length - 1; i >= 0; i--) {
+    if (strokes[i].m !== side) break
+    count++
+  }
+  return count
+}

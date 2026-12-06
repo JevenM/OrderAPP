@@ -1,5 +1,5 @@
 import { supabase } from '../supabase'
-import { couplePair, fail, isMissingTable, withTimeout } from './core'
+import { ADMIN_MEMBER, couplePair, fail, isMissingTable, scopeMemberIds, withTimeout } from './core'
 import { todayStr } from '../date'
 import {
   canRedeem,
@@ -170,34 +170,43 @@ export async function countTodayActivity(
   if (!a || !b || a === b) return { today, stats: empty }
 
   const dayStart = new Date(`${today}T00:00:00`).toISOString()
+  /** 两边都是真实成员时，才去查「情侣对」维度的表（留言 / 共建目标） */
+  const bothMembers = a !== ADMIN_MEMBER && b !== ADMIN_MEMBER
   const countOf = (res: { count: number | null; error: unknown }): number => {
     if (res.error && !isMissingTable(res.error)) console.warn('统计积分用行为失败', res.error)
     return res.count ?? 0
   }
 
   const [eat, order, message, checkin] = await Promise.all([
-    supabase
-      .from('meals')
-      .select('id', { count: 'exact', head: true })
-      .eq('day', today)
-      .in('member_id', [a, b]),
-    supabase
-      .from('orders')
-      .select('id', { count: 'exact', head: true })
-      .eq('status', 'done')
-      .in('member_id', [a, b])
-      .gte('updated_at', dayStart),
-    supabase
-      .from('couple_messages')
-      .select('id', { count: 'exact', head: true })
-      .or(`and(sender_id.eq.${a},receiver_id.eq.${b}),and(sender_id.eq.${b},receiver_id.eq.${a})`)
-      .gte('created_at', dayStart),
-    supabase
-      .from('couple_goals')
-      .select('id', { count: 'exact', head: true })
-      .eq('member_a', a)
-      .eq('member_b', b)
-      .contains('checkins', [today]),
+    // 管理员那一半没有成员记录（member_id 为空），三餐 / 订单用统一范围取；
+    // 留言与打卡是「情侣对」表，管理员没有成员 id 时这两项直接记 0，别拼出非法 uuid 条件把请求打挂。
+    scopeMemberIds(
+      supabase.from('meals').select('id', { count: 'exact', head: true }).eq('day', today),
+      [a, b]
+    ),
+    scopeMemberIds(
+      supabase
+        .from('orders')
+        .select('id', { count: 'exact', head: true })
+        .eq('status', 'done')
+        .gte('updated_at', dayStart),
+      [a, b]
+    ),
+    bothMembers
+      ? supabase
+          .from('couple_messages')
+          .select('id', { count: 'exact', head: true })
+          .or(`and(sender_id.eq.${a},receiver_id.eq.${b}),and(sender_id.eq.${b},receiver_id.eq.${a})`)
+          .gte('created_at', dayStart)
+      : Promise.resolve({ count: 0, error: null }),
+    bothMembers
+      ? supabase
+          .from('couple_goals')
+          .select('id', { count: 'exact', head: true })
+          .eq('member_a', a)
+          .eq('member_b', b)
+          .contains('checkins', [today])
+      : Promise.resolve({ count: 0, error: null }),
   ])
 
   return {

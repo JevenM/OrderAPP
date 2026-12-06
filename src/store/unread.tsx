@@ -123,6 +123,8 @@ export function UnreadProvider({ enabled, children }: { enabled: boolean; childr
           const m = payload.new as Meal
           if (known.current.has(m.id)) return
           known.current.add(m.id)
+          // 管理员自己写的三餐 member_id 为空：以前这里会给自己弹「她记录了新的一餐」
+          if (!m.member_id) return
           if (m.read_at) return // 自己补全的就餐记录不弹通知
           browserNotify('🍚 她记录了新的一餐', `${m.day} · ${m.content || '（无内容）'}`)
           ding()

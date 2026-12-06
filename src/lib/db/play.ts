@@ -116,6 +116,36 @@ export async function submitDoodleTurn(input: {
   return Boolean(data?.length)
 }
 
+/**
+ * 落笔即存：把整幅画的最新笔画写回数据库，轮主不变。
+ * 之前笔画只在「交棒」时才落库，本地草稿换设备就丢 —— 换设备打开画布是空的。
+ * 现在每画完一笔立刻保存，交棒只负责把轮主交给对方；
+ * 撤销也走这里（把数组去掉最后一笔再存）。返回 false 表示撞车需重拉。
+ */
+export async function saveDoodleStrokes(input: { row: DoodleRow; strokes: DoodleStroke[] }): Promise<boolean> {
+  const strokes = input.strokes.slice(0, DOODLE_MAX_STROKES)
+  const { data, error } = await withTimeout(
+    supabase
+      .from('couple_doodles')
+      .update({
+        strokes,
+        rev: input.row.rev + 1,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('member_a', input.row.member_a)
+      .eq('member_b', input.row.member_b)
+      .eq('rev', input.row.rev)
+      .select('rev'),
+    15_000,
+    '保存笔画'
+  )
+  if (error) {
+    if (isMissingTable(error)) return false
+    fail(error, '保存笔画')
+  }
+  return Boolean(data?.length)
+}
+
 /** 重新开始：清空笔画，轮到自己 */
 export async function resetCoupleDoodle(row: DoodleRow, me: string | null): Promise<boolean> {
   const { data, error } = await withTimeout(

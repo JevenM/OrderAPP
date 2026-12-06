@@ -9,6 +9,7 @@ import {
   isMyTurn,
   normalizeStroke,
   toCanvasPoint,
+  turnStrokesOf,
   type DoodleStroke,
 } from './doodle'
 
@@ -67,5 +68,27 @@ describe('接力画画', () => {
     expect(isMyTurn('u1', 'u1')).toBe(true)
     expect(isMyTurn('u1', 'u2')).toBe(false)
     expect(doodleRounds([stroke(), stroke(), stroke(), stroke()])).toBe(2)
+  })
+
+  it('本轮笔数 = 末尾连续同侧的笔画（落笔即存后换设备也一致）', () => {
+    // a 画 2 笔：本轮还剩 1 笔
+    expect(turnStrokesOf([stroke({ m: 'a' }), stroke({ m: 'a' })], 'a')).toBe(2)
+    expect(turnStrokesOf([stroke({ m: 'a' }), stroke({ m: 'a' })], 'b')).toBe(0)
+    // a3 笔 → b3 笔 → a1 笔：a 本轮 1 笔，b 本轮 0 笔
+    const turns = [
+      stroke({ m: 'a' }),
+      stroke({ m: 'a' }),
+      stroke({ m: 'a' }),
+      stroke({ m: 'b' }),
+      stroke({ m: 'b' }),
+      stroke({ m: 'b' }),
+      stroke({ m: 'a' }),
+    ]
+    expect(turnStrokesOf(turns, 'a')).toBe(1)
+    expect(turnStrokesOf(turns, 'b')).toBe(0)
+    expect(turnStrokesOf([], 'a')).toBe(0)
+    // b 交棒没画（0 笔）再轮回 a：a 的本轮从新笔开始算
+    const passThrough = [stroke({ m: 'a' }), stroke({ m: 'b' }), stroke({ m: 'b' }), stroke({ m: 'b' })]
+    expect(turnStrokesOf(passThrough, 'b')).toBe(3)
   })
 })

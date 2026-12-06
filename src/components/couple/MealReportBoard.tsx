@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { listMealsForPeriod } from '../../lib/db'
+import { ADMIN_MEMBER, listMealsForPeriod } from '../../lib/db'
 import { exportTableCsv } from '../../lib/export'
 import {
   analyzeMeals,
@@ -55,10 +55,9 @@ export default function MealReportBoard({ memberId, friendId, myName, friendName
   const count = KINDS.find((k) => k.key === kind)!.count
   const periods = useMemo(() => listPeriods(kind, count), [kind, count])
   const period = periods.find((p) => p.key === periodKey) ?? periods[0]
-  const pair = useMemo(
-    () => (memberId && friendId ? ([memberId, friendId] as const) : null),
-    [memberId, friendId]
-  )
+  // 管理员本人没有 members 记录，统计里用哨兵代替；否则「我的那一半」会被当成无归属记录丢掉
+  const myKey = memberId ?? ADMIN_MEMBER
+  const pair = useMemo(() => (friendId ? ([myKey, friendId] as const) : null), [myKey, friendId])
 
   const load = useCallback(async () => {
     if (!pair || !period) {
@@ -70,8 +69,10 @@ export default function MealReportBoard({ memberId, friendId, myName, friendName
     setLoading(true)
     try {
       const rows = await listMealsForPeriod(period.start, period.end, pair)
-      setMeals(rows)
-      setReport(analyzeMeals(period, rows, pair))
+      // 空 member_id = 管理员本人的记录，统一折成哨兵，报告里才能算到「两个人」头上
+      const normalized = rows.map((r) => ({ ...r, member_id: r.member_id ?? ADMIN_MEMBER }))
+      setMeals(normalized)
+      setReport(analyzeMeals(period, normalized, pair))
     } catch (error) {
       toast.show((error as Error).message, 'err')
       setReport(null)

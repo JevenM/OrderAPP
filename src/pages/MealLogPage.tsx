@@ -3,10 +3,12 @@ import { listMealsRange, publishMealPost, uploadMealPhoto, upsertMeal } from '..
 import { sizeText } from '../lib/image'
 import { pushEmail } from '../lib/notify'
 import { prettyDay, shiftDay, todayStr, weekdayCn } from '../lib/date'
+import { useRealtime } from '../lib/realtime'
 import { useToast } from '../components/Toast'
 import BlurImage from '../components/BlurImage'
 import DateField from '../components/DateField'
 import MorphButton from '../components/MorphButton'
+import { useFriends } from '../store/friends'
 import { useSession } from '../store/session'
 import { MEAL_STATUS, SLOTS, type Meal, type MealSlot, type MealStatus } from '../lib/types'
 
@@ -17,14 +19,28 @@ const emptyForm = (): Form => ({ status: 'eaten', content: '', note: '', photo_u
 export default function MealLogPage() {
   const toast = useToast()
   const { memberId, memberName } = useSession()
+  const { friends } = useFriends()
   const [day, setDay] = useState(todayStr())
   const [records, setRecords] = useState<Meal[]>([])
+  /** 对方这一天的打卡：只读，用来回答「TA 明明打卡了，我这边却看不到」 */
+  const [peerMeals, setPeerMeals] = useState<Meal[]>([])
   const [forms, setForms] = useState<Record<string, Form>>({})
   const [saving, setSaving] = useState<MealSlot | null>(null)
   const [uploading, setUploading] = useState<MealSlot | null>(null)
   /** 刚提交成功的那一餐：按钮停在「对勾」状态 1 秒，再恢复成常态按钮 */
   const [savedSlot, setSavedSlot] = useState<MealSlot | null>(null)
   const flashTimer = useRef<number | null>(null)
+
+  /**
+   * 对方是谁：真实好友优先；管理员本人（memberId 为空）的「对方」就是成员，
+   * 而成员如果只绑了管理员，好友列表里只有 '__admin__' 这一条哨兵记录。
+   */
+  const partner = friends.find((f) => f.memberId !== '__admin__' && f.memberId !== memberId)
+  const adminFriend = memberId ? friends.find((f) => f.memberId === '__admin__') : undefined
+  const partnerId = partner?.memberId ?? adminFriend?.memberId ?? null
+  const partnerName = partner?.shownName ?? adminFriend?.shownName ?? 'TA'
+  const peerDone = useMemo(() => peerMeals.filter((r) => r.slot !== 'snack').length, [peerMeals])
+
   useEffect(
     () => () => {
       if (flashTimer.current) window.clearTimeout(flashTimer.current)
@@ -34,8 +50,13 @@ export default function MealLogPage() {
 
   const load = useCallback(async () => {
     try {
-      const list = await listMealsRange([day], memberId)
+      const [list, peer] = await Promise.all([
+        // memberId 为空（管理员）时传 null：自己的记录是「无归属」那批，不能把成员的行也拉进来
+        listMealsRange([day], memberId ?? null),
+        partnerId ? listMealsRange([day], partnerId) : Promise.resolve([] as Meal[]),
+      ])
       setRecords(list)
+      setPeerMeals(peer)
       setForms(() => {
         const next: Record<string, Form> = {}
         for (const r of list) {
@@ -47,11 +68,29 @@ export default function MealLogPage() {
     } catch (e) {
       toast.show((e as Error).message, 'err')
     }
-  }, [day, toast, memberId])
+  }, [day, toast, memberId, partnerId])
 
   useEffect(() => {
     void load()
   }, [load])
+
+  /** 只刷新对方那一栏，不能走 load()：那会把正在输入的表单重置掉 */
+  const loadPeer = useCallback(async () => {
+    if (!partnerId) {
+      setPeerMeals([])
+      return
+    }
+    try {
+      setPeerMeals(await listMealsRange([day], partnerId))
+    } catch {
+      // 拉不到就保持原样，别弹错打断输入
+    }
+  }, [day, partnerId])
+
+  useRealtime('meal-log-peer', [{ table: 'meals', on: () => void loadPeer() }], {
+    enabled: Boolean(partnerId),
+    onPoll: () => void loadPeer(),
+  })
 
   const recorded = useMemo(() => records.filter((r) => r.slot !== 'snack').length, [records])
 
@@ -153,6 +192,49 @@ export default function MealLogPage() {
           ›
         </button>
       </div>
+
+      {/* 对方的打卡：不加这一栏，「TA 明明打卡了但我看不到」就只能靠猜 */}
+      {partnerId && (
+        <div className="card space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="min-w-0 truncate text-sm font-semibold">
+              🍽️ {partnerName}
+              {day === todayStr() ? ' 今天' : ' 这天'}吃了什么
+            </h3>
+            <span className="chip shrink-0 border-brand-200 bg-brand-50 text-brand-600">
+              {peerDone}/3 已打卡
+            </span>
+          </div>
+          <div className="grid grid-cols-3 gap-1.5">
+            {SLOTS.filter((s) => s.key !== 'snack').map((s) => {
+              const r = peerMeals.find((m) => m.slot === s.key)
+              return (
+                <div
+                  key={s.key}
+                  className={`rounded-xl border px-2 py-1.5 ${
+                    r ? 'border-ok-200 bg-ok-50' : 'border-line bg-surface-muted'
+                  }`}
+                >
+                  <div className="text-[11px] text-ink-sub">
+                    {s.emoji} {s.label}
+                  </div>
+                  <div
+                    className={`mt-0.5 truncate text-[11px] ${r ? 'text-ok-600' : 'text-slate-400'}`}
+                    title={r ? `${MEAL_STATUS[r.status].label}：${r.content || '（没写内容）'}` : ''}
+                  >
+                    {r ? `${MEAL_STATUS[r.status].emoji} ${r.content || MEAL_STATUS[r.status].label}` : '还没打卡'}
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+          {peerDone === 0 && (
+            <p className="text-[10px] leading-relaxed text-slate-400">
+              这天 TA 还没有打卡记录，或者 TA 登录用的是另一个账号。
+            </p>
+          )}
+        </div>
+      )}
 
       {SLOTS.map((s) => {
         const f = forms[s.key] ?? emptyForm()

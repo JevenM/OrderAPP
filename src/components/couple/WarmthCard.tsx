@@ -88,7 +88,7 @@ export default function WarmthCard({
         <div>
           <div className="space-y-1.5 border-t border-slate-100 pt-3">
             <p className="text-[10px] leading-relaxed text-slate-400">
-              右侧为近 7 天实际次数；达标线只是满分阈值，超过后不再加分（进度条封顶 100%）
+              右侧为近 7 天实际次数；达标线只是满分阈值。
             </p>
             {(result?.parts ?? []).map((p) => (
               <div key={p.key} className="flex items-center gap-2">
@@ -111,7 +111,7 @@ export default function WarmthCard({
               <p className="py-1 text-center text-2xs text-slate-400">展开后这里会显示六项明细</p>
             )}
             <p className="pt-1 text-2xs leading-relaxed text-slate-400">
-              {`按近 7 天的三餐、留言、一起玩、心愿、投喂与动态综合计算，比上周${
+              {`按近 7 天综合计算，比上周${
                 result?.trend === 'up' ? '升温' : result?.trend === 'down' ? '降温' : '基本持平'
               }。`}
             </p>

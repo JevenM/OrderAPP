@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   getCouplePuzzle,
+  notifyPuzzleDone,
+  notifyPuzzleTurn,
   resetCouplePuzzle,
   startCouplePuzzle,
   submitPuzzlePiece,
@@ -29,10 +31,12 @@ import { useToast } from '../Toast'
 export default function PuzzleBoard({
   memberId,
   friendId,
+  myName,
   friendName,
 }: {
   memberId: string | null
   friendId: string | null
+  myName: string
   friendName: string
 }) {
   const toast = useToast()
@@ -116,8 +120,15 @@ export default function PuzzleBoard({
       if (!ok) toast.show('对方刚放下一块，已经同步到最新进度')
       const after = await getCouplePuzzle(pair[0], pair[1])
       setRow(after)
-      if (after && isPuzzleComplete(after.placed, after.cols * after.rows)) {
-        toast.show('拼好啦！这张图完整了 🎉')
+      if (after) {
+        const totalAfter = after.cols * after.rows
+        if (isPuzzleComplete(after.placed, totalAfter)) {
+          toast.show('拼好啦！这张图完整了 🎉')
+          // 拼完通知对方来看成品；没拼完就提醒对方放下一块（铃铛点击直达游戏）
+          void notifyPuzzleDone(other, myName)
+        } else if (ok) {
+          void notifyPuzzleTurn(other, myName, after.placed.length, totalAfter)
+        }
       }
     } catch (e) {
       toast.show(e instanceof Error ? e.message : '放碎片失败', 'err')
@@ -301,7 +312,7 @@ export default function PuzzleBoard({
         </div>
 
         <p className="text-2xs leading-relaxed text-slate-400">
-          照片会压缩后上传（约 20KB），只存已归位的块号，不额外占用存储。
+          照片压缩后上传，只存块号，不额外存储。
         </p>
       </section>
     </div>
