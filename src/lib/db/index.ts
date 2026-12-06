@@ -4,3 +4,5 @@
  */
 export * from './core'
 export * from './location'
+export * from './play'
+export * from './points'

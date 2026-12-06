@@ -1,5 +1,12 @@
 import { toDayStr } from './date'
-import { wgs84ToGcj02, type LatLng } from './geo'
+import { distanceMeters, wgs84ToGcj02, type LatLng } from './geo'
+
+/**
+ * 「同一处」的判定半径（米）。
+ * 浏览器定位本身就有几十米抖动，500 米以内视为没有移动：
+ * 一天里反复在家/公司登录，表里只留一个点，不堆一串几乎重合的坐标。
+ */
+export const LOGIN_POINT_SAME_PLACE_METERS = 500
 
 /** 与 0050 迁移里 couple_login_locations 的列保持一致 */
 export interface LoginLocationRow {
@@ -71,6 +78,39 @@ export function buildEventKey(memberId: string, uuid: string): string {
 /** 本地日期，不能用 toISOString().slice(0,10)：UTC+8 跨天会归错日 */
 export function localDateOf(timestampMs: number): string {
   return toDayStr(new Date(timestampMs))
+}
+
+/**
+ * 同一天里相距不超过 500 米的登录点合并成一个：坐标保留首次出现的位置，
+ * 时间与精度刷新成最后一次，于是「今天一直在同一个地方」只显示一个点。
+ *
+ * 跨天不合并 —— 「至今全部」档要靠每天的点画轨迹与标记，合并会丢掉天维度。
+ * 返回新数组，不改入参（React 侧按引用做 memo）。
+ */
+export function mergeNearbyLoginPoints(
+  rows: readonly LoginLocationRow[],
+  meters: number = LOGIN_POINT_SAME_PLACE_METERS
+): LoginLocationRow[] {
+  const sorted = rows
+    .slice()
+    .sort((a, b) => Date.parse(a.captured_at) - Date.parse(b.captured_at))
+  const kept: LoginLocationRow[] = []
+  /** 每天已保留点在 kept 中的下标，用来只和「同一天」的点比距离 */
+  const keptByDay = new Map<string, number[]>()
+
+  for (const row of sorted) {
+    const indices = keptByDay.get(row.local_date) ?? []
+    const hit = indices.find((i) => distanceMeters(kept[i], row) <= meters)
+    if (hit === undefined) {
+      kept.push(row)
+      indices.push(kept.length - 1)
+      keptByDay.set(row.local_date, indices)
+      continue
+    }
+    // 又是同一个地方：只把时间与精度刷到最新，坐标保持首次
+    kept[hit] = { ...kept[hit], client_at: row.client_at, captured_at: row.captured_at, accuracy: row.accuracy }
+  }
+  return kept
 }
 
 /** 转成高德 GCJ-02 点位，按落库时间升序；无效坐标不画 */

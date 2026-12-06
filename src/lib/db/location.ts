@@ -1,6 +1,7 @@
 import { supabase } from '../supabase'
-import type { LoginLocationRow } from '../loginLocation'
+import { LOGIN_POINT_SAME_PLACE_METERS, type LoginLocationRow } from '../loginLocation'
 import type { PairLocationSettings } from '../locationVisibility'
+import { distanceMeters } from '../geo'
 import { couplePair, fail, isMissingTable, withTimeout } from './core'
 
 export type { LoginLocationRow, PairLocationSettings }
@@ -135,10 +136,48 @@ export interface LoginLocationInput {
   eventKey: string
 }
 
-/** 每次登录一个点：event_key 唯一索引吞掉重复提交，失败静默不影响登录 */
+/**
+ * 记一次登录位置。
+ *
+ * 同一天已经在同一处（≤500m）出现过就不再新增行，只把那一行的时间与精度刷到最新：
+ * 一天在家登录十次，表里也只留一行，不会堆出一串几乎重合的坐标。
+ * 坐标保留首次位置，避免 500m 内的漂移让点来回挪。
+ * 并发重复提交仍由 event_key 唯一索引兜底。
+ */
 export async function insertLoginLocation(input: LoginLocationInput): Promise<void> {
   if (!input.ownerId || !input.userA || !input.userB) return
   const [a, b] = couplePair(input.userA, input.userB)
+
+  const { data: sameDay, error: readError } = await supabase
+    .from('couple_login_locations')
+    .select('id,latitude,longitude')
+    .eq('member_a', a)
+    .eq('member_b', b)
+    .eq('owner_id', input.ownerId)
+    .eq('local_date', input.localDate)
+  if (readError) {
+    if (isMissingTable(readError)) return
+    fail(readError, '读取当天登录位置')
+  }
+
+  const nearest = (sameDay ?? []).reduce<{ id: string; distance: number } | null>((best, row) => {
+    const distance = distanceMeters(row, input)
+    return !best || distance < best.distance ? { id: row.id, distance } : best
+  }, null)
+
+  if (nearest && nearest.distance <= LOGIN_POINT_SAME_PLACE_METERS) {
+    const { error } = await withTimeout(
+      supabase
+        .from('couple_login_locations')
+        .update({ accuracy: input.accuracy, client_at: input.clientAt, captured_at: new Date().toISOString() })
+        .eq('id', nearest.id),
+      15_000,
+      '更新登录位置'
+    )
+    if (error && !isMissingTable(error)) fail(error, '更新登录位置')
+    return
+  }
+
   const { error } = await supabase.from('couple_login_locations').upsert(
     {
       member_a: a,

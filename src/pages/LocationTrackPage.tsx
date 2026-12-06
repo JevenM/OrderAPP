@@ -9,6 +9,7 @@ import { timeCn, todayStr } from '../lib/date'
 import { queryKeys, useLoginLocations } from '../lib/queries'
 import {
   localDateOf,
+  mergeNearbyLoginPoints,
   selectMarkerRows,
   toTrackPoints,
   trackDateFilter,
@@ -57,6 +58,9 @@ export default function LocationTrackPage({ embedded = false, partnerName }: Pro
 
   const queryClient = useQueryClient()
   const { data: rows = [], isLoading: loading } = useLoginLocations(pair, partnerId, localDate)
+  // 同一天同一处（≤500m）的多次登录合并成一个点：既压掉浏览器定位抖动带来的重复，
+  // 也让旧版本已经堆进库里的密集点不再刷屏（地图与列表都用合并后的一份）
+  const points = useMemo(() => mergeNearbyLoginPoints(rows), [rows])
   const refresh = useCallback(() => {
     void queryClient.invalidateQueries({
       queryKey: queryKeys.loginLocations(pair, partnerId, localDate),
@@ -106,12 +110,12 @@ export default function LocationTrackPage({ embedded = false, partnerName }: Pro
     if (sdkState !== 'ready' || !map || !AMap) return
     map.clearMap()
     overlaysRef.current = []
-    const points = toTrackPoints(rows)
-    if (!points.length) return
+    const track = toTrackPoints(points)
+    if (!track.length) return
     // 高德要求 LngLat(经度, 纬度)，不能传 {lat,lng} 普通对象
-    const path = points.map((p) => new AMap.LngLat(p.lng, p.lat))
-    const marked = new Set(toTrackPoints(selectMarkerRows(rows, range)).map((p) => p.eventKey))
-    const markers = points
+    const path = track.map((p) => new AMap.LngLat(p.lng, p.lat))
+    const marked = new Set(toTrackPoints(selectMarkerRows(points, range)).map((p) => p.eventKey))
+    const markers = track
       .filter((p) => marked.has(p.eventKey))
       .map((p) => new AMap.Marker({
         position: new AMap.LngLat(p.lng, p.lat),
@@ -134,7 +138,7 @@ export default function LocationTrackPage({ embedded = false, partnerName }: Pro
       overlaysRef.current = markers
       map.setZoomAndCenter(15, path[0])
     }
-  }, [rows, sdkState, range])
+  }, [points, sdkState, range])
 
   useEffect(() => () => {
     overlaysRef.current = []
@@ -168,11 +172,11 @@ export default function LocationTrackPage({ embedded = false, partnerName }: Pro
         <div className="flex items-center justify-between gap-2">
           <h2 className="font-semibold">🗺️ {name} 的位置轨迹</h2>
           <span className="chip border-brand-200 bg-brand-50 text-brand-600">
-            {loading ? '加载中' : `${rows.length} 个登录点`}
+            {loading ? '加载中' : `${points.length} 个登录点`}
           </span>
         </div>
         <p className="text-xs leading-relaxed text-slate-500">
-          每个点是 {name} 的一次登录位置，按时间连成轨迹。
+          每个点是 {name} 的一次登录位置，按时间连成轨迹；同一天在同一个地方（500 米内）只记一个点。
         </p>
         <div className="flex gap-1.5">
           {rangeTabs.map((tab) => (
@@ -250,7 +254,7 @@ export default function LocationTrackPage({ embedded = false, partnerName }: Pro
         </h3>
         {loading ? (
           <SkeletonList rows={2} variant="row" compact />
-        ) : rows.length === 0 ? (
+        ) : points.length === 0 ? (
           <EmptyState
             compact
             icon="🗺️"
@@ -259,9 +263,9 @@ export default function LocationTrackPage({ embedded = false, partnerName }: Pro
           />
         ) : (
           <VirtualList
-            items={rows}
+            items={points}
             getKey={(row) => row.event_key}
-            height={Math.min(360, Math.max(160, rows.length * 40))}
+            height={Math.min(360, Math.max(160, points.length * 40))}
             estimateSize={40}
             renderItem={(row, index) => (
               <div className="flex items-center gap-2 rounded-xl bg-slate-50 px-3 py-2 text-xs">

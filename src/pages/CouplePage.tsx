@@ -164,6 +164,9 @@ const AlbumTimeline = lazy(() => import('../components/couple/AlbumTimeline'))
 const YearReviewBoard = lazy(() => import('../components/couple/YearReviewBoard'))
 const MealReportBoard = lazy(() => import('../components/couple/MealReportBoard'))
 const CoupleGoals = lazy(() => import('../components/couple/CoupleGoals'))
+const DoodleBoard = lazy(() => import('../components/couple/DoodleBoard'))
+const PuzzleBoard = lazy(() => import('../components/couple/PuzzleBoard'))
+const PointShop = lazy(() => import('../components/couple/PointShop'))
 const DishRankBoard = lazy(() => import('../components/couple/DishRankBoard'))
 const LocationTrackPage = lazy(() => import('./LocationTrackPage'))
 const LazyFallback = <div className="flex min-h-40 items-center justify-center text-xs text-slate-400">加载中…</div>
@@ -2085,6 +2088,7 @@ export default function CouplePage() {
           { id: 'chat', icon: '💬', title: '甜蜜留言', detail: `${gridCounts.messages} 条留言` },
           { id: 'wish', icon: '🎁', title: '秘密心愿', detail: `${gridCounts.wishes} 个心愿` },
           { id: 'goals', icon: '🌱', title: '共建目标', detail: '存钱 / 旅行 / 习惯，一起往前' },
+          { id: 'points', icon: '🏪', title: '爱的积分小卖部', detail: '一起赚分，兑换对方做一件事' },
         ],
       },
       {
@@ -2105,6 +2109,8 @@ export default function CouplePage() {
           { id: 'snake', icon: '🐍', title: '贪食蛇大作战', detail: '冲刺反杀吞身，冲击榜首' },
           { id: 'watermelon', icon: '🍉', title: '情侣西瓜分', detail: '给 TA 加减分' },
           { id: 'dice', icon: '🎲', title: '骰子比大小', detail: '骰子押大小，围骰庄家通吃' },
+          { id: 'doodle', icon: '🎨', title: '接力画画', detail: '轮流画 3 笔，共同完成一幅画' },
+          { id: 'puzzle', icon: '🧩', title: '拼图接力', detail: '轮流拼一块，拼成一张合照' },
         ],
       },
       {
@@ -7342,6 +7348,25 @@ export default function CouplePage() {
           )}
           {activeModule === 'goals' && (
             <CoupleGoals
+              memberId={memberId}
+              friendId={friendId}
+              myName={memberName || '我'}
+              friendName={friendName}
+            />
+          )}
+          {activeModule === 'doodle' && (
+            <DoodleBoard
+              memberId={memberId}
+              friendId={friendId}
+              myName={memberName || '我'}
+              friendName={friendName}
+            />
+          )}
+          {activeModule === 'puzzle' && (
+            <PuzzleBoard memberId={memberId} friendId={friendId} friendName={friendName} />
+          )}
+          {activeModule === 'points' && (
+            <PointShop
               memberId={memberId}
               friendId={friendId}
               myName={memberName || '我'}

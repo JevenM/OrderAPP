@@ -31,6 +31,9 @@ export type ModuleKey =
   | 'echocavern'
   | 'tankbattle'
   | 'snake'
+  | 'doodle'
+  | 'puzzle'
+  | 'points'
   | 'changelog'
   | 'about'
 
@@ -86,6 +89,9 @@ export const MODULE_DEFS: ModuleDef[] = [
   { key: 'echocavern', icon: '🕳️', title: '回声洞窟', desc: '全黑洞穴声波探路，捡光点、躲游走的影', group: 'game' },
   { key: 'tankbattle', icon: '💥', title: '坦克大战', desc: '种子随机地图，情侣同图竞速对战，也可离线人机', group: 'game', newIn: '1.10.30' },
   { key: 'snake', icon: '🐍', title: '贪食蛇大作战', desc: '12 条 AI 蛇混战，冲刺反杀吞身，横屏全屏开玩', group: 'game', newIn: '1.10.31' },
+  { key: 'doodle', icon: '🎨', title: '接力画画', desc: '两人轮流各画 3 笔，共同完成一幅画，不用同时在线', group: 'game', newIn: '2.5.0' },
+  { key: 'puzzle', icon: '🧩', title: '拼图接力', desc: '轮流点亮一块碎片，12 块拼成一张完整照片', group: 'game', newIn: '2.5.0' },
+  { key: 'points', icon: '🏪', title: '爱的积分小卖部', desc: '三餐、订单、留言自动攒分，兑换对方做一件事', group: 'couple', newIn: '2.5.0' },
   { key: 'changelog', icon: '📋', title: '更新日志', desc: '右上角「更多」里的更新日志入口与自动弹窗', group: 'app' },
   { key: 'about', icon: '💕', title: '关于我们', desc: '右上角「更多」里的关于我们页面入口', group: 'app' },
 ]
