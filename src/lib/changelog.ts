@@ -25,6 +25,14 @@ export type ChangelogEntry = {
 /** 最新的排在最前面 */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '2.5.5',
+    date: '2026-12-07',
+    title: '界面去重：三餐打卡统计只保留一处',
+    items: [
+      { kind: 'improve', text: '三餐页移除「今天吃了什么」区块，三餐打卡统计统一保留在「今日情话」面板里，不再重复显示' },
+    ],
+  },
+  {
     version: '2.5.4',
     date: '2026-12-06',
     title: '评论与定向回复落铃铛提醒，点击直达那条动态',

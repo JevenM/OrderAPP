@@ -11,10 +11,12 @@ jobs:
     steps:
       - name: Call Supabase scheduled-tasks function
         env:
-          SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          # 地址与前端一致（supa.maoge.me），随应用 bundle 公开，不作为 secret 维护，避免错配旧域名。
+          SUPABASE_URL: https://supa.maoge.me
           SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
         run: |
-          curl --fail --silent --show-error \
+          curl --silent --show-error --fail-with-body \
+            --max-time 120 \
             -X POST "$SUPABASE_URL/functions/v1/scheduled-tasks" \
             -H "Authorization: Bearer $SERVICE_KEY" \
             -H "Content-Type: application/json"
