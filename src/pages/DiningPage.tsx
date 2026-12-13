@@ -1,5 +1,6 @@
 import { Suspense, lazy, useMemo } from 'react'
 import { useSearchParams } from 'react-router-dom'
+import { PageFallback } from '../components/States'
 
 /*
  * 「干饭」整合页：把 点菜 / 三餐 / 饭圈 / 订单 四个一级入口收进一张页，
@@ -21,18 +22,6 @@ const TABS = [
 type TabId = (typeof TABS)[number]['id']
 
 const isTab = (v: string | null): v is TabId => TABS.some((t) => t.id === v)
-
-function TabFallback() {
-  return (
-    <div className="px-4 py-6">
-      <div className="mx-auto max-w-md space-y-3">
-        <div className="skeleton h-4 w-24 rounded-full bg-brand-100" />
-        <div className="skeleton h-24 rounded-2xl bg-brand-50" />
-        <div className="skeleton h-24 rounded-2xl bg-brand-50" />
-      </div>
-    </div>
-  )
-}
 
 export default function DiningPage() {
   const [params, setParams] = useSearchParams()
@@ -74,7 +63,7 @@ export default function DiningPage() {
         <p className="mt-1 text-center text-2xs text-slate-300">{activeTab.hint}</p>
       </div>
 
-      <Suspense fallback={<TabFallback />}>
+      <Suspense fallback={<PageFallback />}>
         {tab === 'order' && <OrderPage />}
         {tab === 'meals' && <MealLogPage />}
         {tab === 'feed' && <FeedPage />}

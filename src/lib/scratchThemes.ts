@@ -152,16 +152,37 @@ export function themeOf(id?: string | null): ScratchTheme {
 export type ScratchTier = 'big' | 'small' | 'none'
 
 /**
- * 中奖概率：三者之和必须 = 1
- * big 大奖 5% / small 小奖 38% / none 谢谢参与 57%
- *
- * 公平性：出票时每人各自独立调 drawScratchCells()（各自的 Math.random），
- * 双方走的是同一套概率与同一套奖池，任何一方都不存在额外倾向。
+ * 默认中奖概率（三者之和 = 1）：大奖 1% / 小奖 30% / 谢谢参与 69%。
+ * 老票没有出票人信息时按这套默认口径展示。
  */
-export const SCRATCH_ODDS = {
-  big: 0.05,
-  small: 0.38,
-  none: 0.57,
+export const SCRATCH_ODDS: ScratchOdds = {
+  big: 0.01,
+  small: 0.3,
+  none: 0.69,
+}
+
+export interface ScratchOdds {
+  big: number
+  small: number
+  none: number
+}
+
+/**
+ * 概率档位只认成员 ID 上持久化的 scratch_luck（管理端设置），
+ * 不认昵称——昵称随时可改，档位跟随成员 ID 永远不变。
+ */
+export type ScratchLuck = 'high' | 'low'
+
+export const SCRATCH_ODDS_BY_LUCK: Record<ScratchLuck, ScratchOdds> = {
+  /** 高中奖率档：大奖 1% / 小奖 36% / 谢谢参与 63%（合计 37%） */
+  high: { big: 0.01, small: 0.36, none: 0.63 },
+  /** 低中奖率档：大奖 1% / 小奖 24% / 谢谢参与 75%（合计 25%） */
+  low: { big: 0.01, small: 0.24, none: 0.75 },
+}
+
+/** 出票时按档位取概率；未设置或旧会话（迁移 0056 未跑）回退默认 31% */
+export function oddsOf(luck?: string | null): ScratchOdds {
+  return luck === 'high' || luck === 'low' ? SCRATCH_ODDS_BY_LUCK[luck] : SCRATCH_ODDS
 }
 
 /**
@@ -170,57 +191,33 @@ export const SCRATCH_ODDS = {
  * 加新奖项前先检查这边已有的数字。
  */
 export const SCRATCH_POOL: Record<ScratchTier, string[]> = {
-  /** 大奖（5%）：大额红包 */
+  /** 大奖：大额红包，30.00 ~ 1000.00（精确到分） */
   big: [
-    '红包 100 ¥',
-    '红包 88 ¥',
-    '红包 66 ¥',
-    '红包 52 ¥',
-    '红包 46 ¥',
-    '红包 38 ¥',
-    '红包 30 ¥',
-    '红包 25 ¥',
-    '红包 20 ¥',
+    '红包 1000.00 ¥',
+    '红包 888.88 ¥',
+    '红包 666.66 ¥',
+    '红包 520.00 ¥',
+    '红包 400.00 ¥',
+    '红包 300.00 ¥',
+    '红包 200.00 ¥',
+    '红包 150.00 ¥',
+    '红包 100.00 ¥',
+    '红包 80.00 ¥',
+    '红包 50.00 ¥',
+    '红包 30.00 ¥',
   ],
-  /** 小奖（38%）：小额红包，0.1~18，与大奖金额互不重复 */
+  /** 小奖：小额红包，20.00 ~ 28.88，与大奖金额互不重复（精确到分） */
   small: [
-    '红包 18 ¥',
-    '红包 15.2 ¥',
-    '红包 13.8 ¥',
-    '红包 12 ¥',
-    '红包 10.5 ¥',
-    '红包 9.9 ¥',
-    '红包 9 ¥',
-    '红包 8.8 ¥',
-    '红包 8 ¥',
-    '红包 7.7 ¥',
-    '红包 7 ¥',
-    '红包 6.6 ¥',
-    '红包 6 ¥',
-    '红包 5.5 ¥',
-    '红包 5 ¥',
-    '红包 4.9 ¥',
-    '红包 4.5 ¥',
-    '红包 4 ¥',
-    '红包 3.8 ¥',
-    '红包 3.5 ¥',
-    '红包 3.3 ¥',
-    '红包 3 ¥',
-    '红包 2.8 ¥',
-    '红包 2.5 ¥',
-    '红包 2.2 ¥',
-    '红包 2 ¥',
-    '红包 1.8 ¥',
-    '红包 1.5 ¥',
-    '红包 1.2 ¥',
-    '红包 1 ¥',
-    '红包 0.88 ¥',
-    '红包 0.66 ¥',
-    '红包 0.5 ¥',
-    '红包 0.3 ¥',
-    '红包 0.1 ¥',
+    '红包 28.88 ¥',
+    '红包 26.60 ¥',
+    '红包 25.25 ¥',
+    '红包 23.33 ¥',
+    '红包 22.22 ¥',
+    '红包 21.00 ¥',
+    '红包 20.50 ¥',
+    '红包 20.00 ¥',
   ],
-  /** 谢谢参与（57%）：也要说得甜一点，别让人扫兴 */
+  /** 谢谢参与（默认 69%）：也要说得甜一点，别让人扫兴 */
   none: [
     '谢谢惠顾，再接再厉～',
     '谢谢惠顾，刮个寂寞～',
@@ -244,11 +241,12 @@ if (import.meta.env.DEV) {
   if (dup.length) console.warn('[刮刮乐] 奖池存在重复奖项（违反「不重复」规则）：', dup)
 }
 
-/** 抽一个结果：先掷概率，再在对应奖池里等概率选文案 */
-export function drawScratchResult(): { tier: ScratchTier; prize: string } {
+/** 抽一个结果：先按出票人档位掷奖级，再在对应奖池里等概率选文案 */
+export function drawScratchResult(luck?: string | null): { tier: ScratchTier; prize: string } {
+  const odds = oddsOf(luck)
   const roll = Math.random()
-  if (roll < SCRATCH_ODDS.big) return { tier: 'big', prize: pickOne(SCRATCH_POOL.big) }
-  if (roll < SCRATCH_ODDS.big + SCRATCH_ODDS.small) return { tier: 'small', prize: pickOne(SCRATCH_POOL.small) }
+  if (roll < odds.big) return { tier: 'big', prize: pickOne(SCRATCH_POOL.big) }
+  if (roll < odds.big + odds.small) return { tier: 'small', prize: pickOne(SCRATCH_POOL.small) }
   return { tier: 'none', prize: pickOne(SCRATCH_POOL.none) }
 }
 
@@ -306,20 +304,21 @@ export const SCRATCH_CELL_FILLER: string[] = [
 ]
 
 /**
- * 出一整张票：先按 SCRATCH_ODDS 掷档位，再摆格子。
+ * 出一整张票：先按出票人档位掷奖级，再摆格子。
  * - big / small：恰有一格号码命中，文案取对应奖池
  * - none：没有任何格命中，整票结果是谢谢参与
  * - prize 是整票结果（历史记录、通知里显示的就是它）
  */
-export function drawScratchCells(): {
+export function drawScratchCells(luck?: string | null): {
   tier: ScratchTier
   prize: string
   lucky: number
   cells: ScratchCell[]
 } {
+  const odds = oddsOf(luck)
   const roll = Math.random()
   const tier: ScratchTier =
-    roll < SCRATCH_ODDS.big ? 'big' : roll < SCRATCH_ODDS.big + SCRATCH_ODDS.small ? 'small' : 'none'
+    roll < odds.big ? 'big' : roll < odds.big + odds.small ? 'small' : 'none'
   const lucky = Math.floor(Math.random() * (SCRATCH_CELL_MAX + 1))
 
   const cells: ScratchCell[] = Array.from({ length: SCRATCH_CELL_COUNT }, () => ({ n: 0, prize: '', win: false }))

@@ -197,7 +197,9 @@ git push
 | `VITE_ADMIN_CODE` | ❌ | 不填则用默认管理员 |
 | `VITE_APP_TITLE` | ❌ | 不填则为「今天吃什么」 |
 
-> Secret 名**必须带 `VITE_` 前缀**且大小写完全一致，写成 `INVITE_CODE` 不会被读取，前端会退回默认值 `520`。
+> 安全提示：真实邀请码与管理口令只放在环境变量 / Secret 中，不要写进仓库文件、代码注释或更新日志。
+>
+> Secret 名**必须带 `VITE_` 前缀**且大小写完全一致，写成 `INVITE_CODE` 不会被读取，前端会读不到邀请码配置。
 
 ### Pages 的 Source 必须选对
 
@@ -278,13 +280,13 @@ supabase functions deploy notify-email --no-verify-jwt
 
 | 输入 | 进入 | 能看到 |
 | --- | --- | --- |
-| 邀请码（如 `xxx5wq`） | 「她」的视图 | 点菜、三餐 |
+| 邀请码（由管理员提供） | 「她」的视图 | 点菜、三餐 |
 | 管理口令 | 「我」的后台 | 订单、饮食、菜单、成员；可下拉切换查看任意一个她 |
 
 - 她用自己的邀请码登录后，顶栏显示「嗨，**她的昵称** 👋」，饭圈里也显示她的昵称（昵称取自登录态，不需要成员表）。
 - 顶部副标题对管理员显示「我是**我的昵称** · 她的动态实时同步」，统一昵称在「成员」页最上方改，存 `app_settings` 表，所有端实时同步。
 - **每个她可以各叫一个名字**：「成员」页每个成员下面有「**她看到我叫**」，填了就以它为准（存 `members.my_name`），
-  留空则用上面的统一昵称。例：A 看到我叫 `maoge`、B 看到我叫 `老干部`，互不影响。
+  留空则用上面的统一昵称。例：A 看到我叫昵称甲、B 看到我叫昵称乙，互不影响。
 - 顶部下拉切到「查看 A」后，饭圈里显示的我的名字就是 A 专属那个，可以直接预览效果。
 - 登录页**只有一个输入框**，不显示任何「我是谁」的选择 —— 管理入口对外不可见。
 - 顶部栏右侧有「**退出**」按钮（她的页面和后台都有），会二次确认并清空登录态。
@@ -453,7 +455,7 @@ export const CHANGELOG: ChangelogEntry[] = [
 - 控制台刷 `Failed to fetch` / `ERR_CONNECTION_TIMED_OUT` / WebSocket 连不上
 
 **根因**：`supabase.co` 在部分国内网络下 DNS 污染或 IPv6 回程不可达；`*.workers.dev` 域名同样被墙。
-**方案**：用一个托管在 Cloudflare 的自有域名（如 `supa.maoge.cme`）跑一个 Worker 反向代理 Supabase，前端 `VITE_SUPABASE_URL` 指向它。REST（登录/数据）和 wss（实时）都走这个域名。
+**方案**：用一个托管在 Cloudflare 的自有域名（如 `supa.example.com`）跑一个 Worker 反向代理 Supabase，前端 `VITE_SUPABASE_URL` 指向它。REST（登录/数据）和 wss（实时）都走这个域名。
 
 ### 2）前置
 
@@ -528,7 +530,7 @@ VITE_SUPABASE_URL=https://supa.yourdomain.com   # anon key 不变
 
 - 本地：改 `.env` 后**必须重启 `npm run dev`**（Vite 环境变量只在启动时读入）；
 - 线上：仓库 Secrets 改完后**必须 Run workflow 重新构建**（`VITE_*` 是构建期烧进 JS 的），浏览器强刷。
-1. 改仓库 Secret GitHub 仓库页面 → Settings → Secrets and variables → Actions → 找到 VITE_SUPABASE_URL → 右侧 Update → 填新值（如 https://supa.maoge.me）→ Save。
+1. 改仓库 Secret GitHub 仓库页面 → Settings → Secrets and variables → Actions → 找到 VITE_SUPABASE_URL → 右侧 Update → 填新值（如 https://supa.example.com）→ Save。
 
 名字必须严格是 VITE_SUPABASE_URL（带 VITE_ 前缀、大小写一致），填错名字前端会退回默认值；
 如果列表里没有这个 Secret，就 New repository secret 新建一个。

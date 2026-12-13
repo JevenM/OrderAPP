@@ -13,6 +13,8 @@ export default function Pager({
   onChange,
   pageSize = PAGE_SIZE,
   totalLabel,
+  prevLabel = '上一页',
+  nextLabel = '下一页',
 }: {
   page: number
   total: number
@@ -20,6 +22,9 @@ export default function Pager({
   pageSize?: number
   /** 覆盖默认的「共 N 条」文案，比如传「最新 30 条」 */
   totalLabel?: string
+  /** 倒序列表（如留言板可传「更新 / 更早」） */
+  prevLabel?: string
+  nextLabel?: string
 }) {
   const pages = Math.max(1, Math.ceil(total / pageSize))
   // 列表可能被筛选/刷新/删除，页码可能越界，这里统一收敛到有效范围
@@ -33,7 +38,7 @@ export default function Pager({
         disabled={safePage === 0}
         onClick={() => onChange(safePage - 1)}
       >
-        上一页
+        {prevLabel}
       </button>
       <span className="text-slate-400">
         {safePage + 1}/{pages} 页 · {totalLabel ?? `共 ${total} 条`}
@@ -44,7 +49,7 @@ export default function Pager({
         disabled={safePage >= pages - 1}
         onClick={() => onChange(safePage + 1)}
       >
-        下一页
+        {nextLabel}
       </button>
     </div>
   )

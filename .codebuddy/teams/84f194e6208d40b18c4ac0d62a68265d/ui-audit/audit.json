@@ -1,0 +1,29 @@
+[
+  {
+    "id": "msg-1797136579155-ksoytv",
+    "from": "team-lead",
+    "to": "audit",
+    "type": "message",
+    "content": "请现在汇总你已完成的审查发现（按优先级、具体文件/行号、低风险改法）。如果你还在进行中，先给出目前已确认的前 8 条即可，并开始收尾。",
+    "timestamp": "2026-12-13T04:36:19.155Z",
+    "read": true
+  },
+  {
+    "id": "msg-1797136610636-4c10yc",
+    "from": "team-lead",
+    "to": "audit",
+    "type": "message",
+    "content": "请尽快返回最终清单（哪怕只列已确认的 6~8 条），我需要据此开始执行优化。",
+    "timestamp": "2026-12-13T04:36:50.636Z",
+    "read": true
+  },
+  {
+    "id": "shutdown-1797136853623",
+    "from": "team-lead",
+    "to": "audit",
+    "type": "shutdown_request",
+    "content": "{\"type\":\"shutdown_request\",\"request_id\":\"shutdown-1797136853623\",\"timeout_ms\":60000,\"reason\":\"审查工作已由主流程完成收尾，请结束并简要回报已确认结论（如有）。\",\"from\":\"team-lead\",\"timestamp\":\"2026-12-13T04:40:53.623Z\"}",
+    "timestamp": "2026-12-13T04:40:53.623Z",
+    "read": true
+  }
+]

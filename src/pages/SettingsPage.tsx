@@ -31,7 +31,7 @@ export default function SettingsPage() {
   }
 
   return (
-    <div className="mx-auto max-w-md space-y-4 px-4 py-4">
+    <div className="mx-auto max-w-md space-y-4">
       <section className="card space-y-3">
         <div>
           <h2 className="font-semibold">🎨 外观</h2>

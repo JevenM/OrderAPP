@@ -4,7 +4,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useToast } from '../components/Toast'
 import Pager from '../components/Pager'
 import DateField from '../components/DateField'
-import { SkeletonList } from '../components/States'
+import { PageFallback, SkeletonList } from '../components/States'
 import CoupleModuleGrid from '../components/couple/CoupleModuleGrid'
 import WarmthCard from '../components/couple/WarmthCard'
 import {
@@ -169,7 +169,7 @@ const PuzzleBoard = lazy(() => import('../components/couple/PuzzleBoard'))
 const PointShop = lazy(() => import('../components/couple/PointShop'))
 const DishRankBoard = lazy(() => import('../components/couple/DishRankBoard'))
 const LocationTrackPage = lazy(() => import('./LocationTrackPage'))
-const LazyFallback = <div className="flex min-h-40 items-center justify-center text-xs text-slate-400">加载中…</div>
+const LazyFallback = <PageFallback compact />
 import {
   LOVE_TREE_LOOKBACK,
   isDormantTree,
@@ -198,6 +198,7 @@ import {
   wufuProtectedCells,
 } from '../lib/coupleGameRules'
 import { useFriends } from '../store/friends'
+import { useMembers } from '../store/members'
 import { useLocationSettings } from '../store/locationSettings'
 import { useModuleFlags } from '../store/moduleFlags'
 import { useSession } from '../store/session'
@@ -267,33 +268,8 @@ const mergeScratchLog = (
   return merged.slice(-SCRATCH_LOG_LIMIT)
 }
 
-function HistoryPager({
-  page,
-  total,
-  onChange,
-  pageSize = HISTORY_PAGE_SIZE,
-  prevLabel = '上一页',
-  nextLabel = '下一页',
-}: {
-  page: number
-  total: number
-  onChange: (page: number) => void
-  /** 每页条数，默认跟 HISTORY_PAGE_SIZE 走；个别列表（刮刮乐）用更小的密度 */
-  pageSize?: number
-  /** 倒序列表（如留言板）传「更新 / 更早」，语义才不会反 */
-  prevLabel?: string
-  nextLabel?: string
-}) {
-  const pages = Math.max(1, Math.ceil(total / pageSize))
-  if (total <= pageSize) return null
-  return (
-    <div className="flex items-center justify-between border-t border-slate-100 pt-2 text-xs">
-      <button type="button" className="text-brand-600 disabled:text-slate-300" disabled={page === 0} onClick={() => onChange(page - 1)}>{prevLabel}</button>
-      <span className="text-slate-400">{Math.min(page + 1, pages)}/{pages} 页 · 共 {total} 条</span>
-      <button type="button" className="text-brand-600 disabled:text-slate-300" disabled={page >= pages - 1} onClick={() => onChange(page + 1)}>{nextLabel}</button>
-    </div>
-  )
-}
+/** 历史列表分页统一走通用 Pager：触控区域、页码越界收敛、样式与其他页面一致 */
+const HistoryPager = Pager
 
 /**
  * 对局动态 / 详情日志：原来靠 max-h + overflow-y-auto 内部滚动，
@@ -1342,7 +1318,7 @@ export default function CouplePage() {
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
   const noticeQuizId = searchParams.get('quiz')
-  const { memberId, memberName, isAdmin } = useSession()
+  const { memberId, memberName, isAdmin, scratchLuck } = useSession()
   const { isEnabled } = useModuleFlags()
   const { canViewTrack } = useLocationSettings()
   // 位置轨迹除管理员模块开关外，还必须有管理员授权的单向可见权限才出现
@@ -1351,6 +1327,8 @@ export default function CouplePage() {
     [isEnabled, canViewTrack]
   )
   const { friends } = useFriends()
+  // 档位以成员表里的最新值为准（管理员改完立刻生效），登录快照只作兜底
+  const { members } = useMembers()
   // 选「另一个」成员作对方：排除自己，避免管理员切到某成员视角时 friendId 取到自己（自己配自己 → 数据为空）
   const selectedFriend = friends.find((f) => f.memberId !== '__admin__' && f.memberId !== memberId)
   const friendId = selectedFriend?.memberId ?? null
@@ -3289,16 +3267,6 @@ export default function CouplePage() {
     }
   }
 
-  // const removeTruthPrompt = async (id: string) => {
-  //   try {
-  //     await deleteCoupleTruthPrompt(id)
-  //     setTruthPromptBank((prev) => prev.filter((item) => item.id !== id))
-  //     toast.show('已从自定义题库移除')
-  //   } catch (error) {
-  //     toast.show((error as Error).message, 'err')
-  //   }
-  // }
-
   const addDarePrompt = async () => {
     const prompt = darePromptText.trim()
     if (!memberId || !friendId) return toast.show('暂未检测到专属好友对象', 'err')
@@ -3316,16 +3284,6 @@ export default function CouplePage() {
       setDarePromptSaving(false)
     }
   }
-
-  // const removeDarePrompt = async (id: string) => {
-  //   try {
-  //     await deleteCoupleDarePrompt(id)
-  //     setDarePromptBank((prev) => prev.filter((item) => item.id !== id))
-  //     toast.show('已从自定义题库移除')
-  //   } catch (error) {
-  //     toast.show((error as Error).message, 'err')
-  //   }
-  // }
 
   /* 抽大冒险：与真心话同口径 —— 自己出的题不进自己的池子，对方出的题优先抽 */
   const drawDare = async () => {
@@ -4620,7 +4578,9 @@ export default function CouplePage() {
       }
       const theme = themeOf(scratchTheme)
       // 出票这一刻就把整张票定死：中奖号码、每个格子下的号码与文字、整票结果
-      const { tier, prize, lucky, cells } = drawScratchCells()
+      // 档位跟随成员 ID（scratch_luck），改昵称不影响概率；成员表优先，迁移未跑时回退默认
+      const luck = (memberId && members.find((m) => m.id === memberId)?.scratch_luck) || scratchLuck
+      const { tier, prize, lucky, cells } = drawScratchCells(luck)
       const at = new Date().toISOString()
       const card: CoupleScratchCard = {
         id: crypto.randomUUID(),
@@ -5002,15 +4962,8 @@ export default function CouplePage() {
               )}
               {(() => {
                 const isTruthBank = bankKind === 'truth'
-                // const bank = isTruthBank ? truthPromptBank : darePromptBank
                 const text = isTruthBank ? truthPromptText : darePromptText
                 const saving = isTruthBank ? truthPromptSaving : darePromptSaving
-                /* 自定义题在「对方抽到」之前不公开：
-                   只有出现在记录里的题才显示题面，没被抽到的一律不露内容，
-                   双方抽题都保留悬念；自己新加的题留一条遮罩，方便发现写错了能撤回。 */
-                // const revealed = bank.filter((item) => usedTruthPrompts.has(item.prompt))
-                // const pendingMine = bank.filter((item) => !usedTruthPrompts.has(item.prompt) && item.created_by === memberId)
-                // const pendingPeer = bank.length - revealed.length - pendingMine.length
                 return (
                   <div className="space-y-2 rounded-xl bg-slate-50 p-3">
                     <div className="text-xs font-semibold text-slate-600">加入你们的题库</div>

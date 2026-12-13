@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from 're
 import { HashRouter, Navigate, NavLink, Outlet, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { ToastProvider, useToast } from './components/Toast'
 import { ConfirmHost, useConfirm } from './components/Modal'
+import { PageFallback } from './components/States'
 import Avatar from './components/Avatar'
 import ProfileSheet from './components/ProfileSheet'
 import ThemePicker from './components/ThemePicker'
@@ -56,19 +57,6 @@ const AdminMembers = lazy(() => import('./pages/AdminMembers'))
 const AdminLocationVisibility = lazy(() => import('./pages/AdminLocationVisibility'))
 const LocationTrackPage = lazy(() => import('./pages/LocationTrackPage'))
 const SettingsPage = lazy(() => import('./pages/SettingsPage'))
-
-/** 切页时的占位：保持与页面同宽的内容区，避免导航栏跳动；骨架带扫光，切页不闪白 */
-function PageFallback() {
-  return (
-    <div className="px-4 py-6">
-      <div className="mx-auto max-w-md space-y-3">
-        <div className="skeleton h-4 w-24 rounded-full bg-brand-100" />
-        <div className="skeleton h-24 rounded-2xl bg-brand-50" />
-        <div className="skeleton h-24 rounded-2xl bg-brand-50" />
-      </div>
-    </div>
-  )
-}
 
 /** 互动空间开关；好友管理面板不对普通用户展示 */
 export const ENABLE_FRIENDS = true
@@ -381,7 +369,13 @@ function Layout() {
     }
     const m = members.find((x) => x.id === id)
     if (m) {
-      setViewMember({ id: m.id, name: m.name, avatarUrl: m.avatar_url ?? '', gender: m.gender ?? null })
+      setViewMember({
+        id: m.id,
+        name: m.name,
+        avatarUrl: m.avatar_url ?? '',
+        gender: m.gender ?? null,
+        scratchLuck: m.scratch_luck ?? null,
+      })
       navigate('/order')
     }
   }

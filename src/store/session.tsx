@@ -33,6 +33,8 @@ type SessionState = {
   memberAvatar: string
   /** 性别：0053 之后才有；旧会话里是 undefined，读的时候一律当「未设置」 */
   memberGender?: Gender
+  /** 刮刮乐概率档位（0056 之后才有）：跟随成员 ID，改昵称不影响 */
+  scratchLuck?: 'high' | 'low'
   /**
    * 本次登录的时间戳（毫秒），刷新页面时保持不变。
    * 位置采集拿它当「一次登录 == 一个点」的标识：没有它就只能用随机 id，
@@ -50,12 +52,14 @@ type SessionValue = {
   memberAvatar: string
   /** null 表示未设置 */
   memberGender: Gender | null
+  /** 刮刮乐出票概率档位；undefined 表示默认档 */
+  scratchLuck?: 'high' | 'low'
   /** 本次登录时间戳；0 表示读不到（旧会话迁移中） */
   loginAt: number
   /** 登录用的邀请码（管理员 就是管理口令）：给别人加好友时用 */
   code: string
   enter: (code: string) => Promise<boolean>
-  setViewMember: (m: { id: string; name: string; avatarUrl?: string | null; gender?: Gender | null } | null) => void
+  setViewMember: (m: { id: string; name: string; avatarUrl?: string | null; gender?: Gender | null; scratchLuck?: 'high' | 'low' | null } | null) => void
   /** 她自己换完头像后同步进登录态（不用重新登录就能看到） */
   setMyAvatar: (url: string | null) => void
   /** 她自己改完昵称后同步进登录态 */
@@ -73,6 +77,11 @@ const SessionContext = createContext<SessionValue | null>(null)
 /** 后端把未设置性别返回成空串，这里统一收敛成 undefined，避免把 '' 当成合法值写库 */
 function normalizeGender(v?: string | null): Gender | undefined {
   return v === 'female' || v === 'male' || v === 'other' ? v : undefined
+}
+
+/** 刮刮乐档位只认 high/low，其他值（含旧会话的空串）一律当默认档 */
+function normalizeLuck(v?: string | null): 'high' | 'low' | undefined {
+  return v === 'high' || v === 'low' ? v : undefined
 }
 
 /**
@@ -198,13 +207,14 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       memberName: verified.member_name ?? '',
       memberAvatar: verified.member_avatar ?? '',
       memberGender: normalizeGender(verified.member_gender),
+      scratchLuck: normalizeLuck(verified.member_scratch_luck),
       loginAt: Date.now(),
     })
     return true
   }, [])
 
   /** 「我」切换查看某个她；传 null 回到管理视图 */
-  const setViewMember = useCallback((m: { id: string; name: string; avatarUrl?: string | null; gender?: Gender | null } | null) => {
+  const setViewMember = useCallback((m: { id: string; name: string; avatarUrl?: string | null; gender?: Gender | null; scratchLuck?: 'high' | 'low' | null } | null) => {
     // 管理员代看时让 RLS 以该成员身份读数据；回到管理视图则清除模拟身份
     void (m
       ? supabase.rpc('set_app_impersonation', { p_member_id: m.id })
@@ -221,6 +231,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
             memberName: m?.name ?? '',
             memberAvatar: m?.avatarUrl ?? '',
             memberGender: m?.gender ?? undefined,
+            scratchLuck: normalizeLuck(m?.scratchLuck),
           }
         : s
     )
@@ -337,6 +348,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       memberName: state?.memberName ?? '',
       memberAvatar: state?.memberAvatar ?? '',
       memberGender: state?.memberGender ?? null,
+      scratchLuck: state?.scratchLuck,
       loginAt: state?.loginAt ?? 0,
       code: state?.code ?? '',
       enter,

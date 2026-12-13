@@ -1,0 +1,18 @@
+{
+  "name": "ui-audit",
+  "mainConversationId": "84f194e6208d40b18c4ac0d62a68265d",
+  "workspacePath": "d:/Git/OrderAPP",
+  "createdAt": "2026-12-13T04:34:00.811Z",
+  "options": {
+    "workspacePath": "d:/Git/OrderAPP"
+  },
+  "members": [
+    {
+      "memberId": "audit@ui-audit",
+      "name": "audit",
+      "role": "审查架构与UI一致性",
+      "sessionId": "054f98eff542442aa4569d5835b8264d",
+      "status": "running"
+    }
+  ]
+}

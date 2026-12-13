@@ -243,7 +243,7 @@ export function listMembers(): Promise<Member[]> {
       supabase
         .from('members')
         // 只用得到这几列：不取 code（邀请码属于登录凭据，普通页面用不到），响应体也更小
-        .select('id, name, my_name, avatar_url, gender, created_at')
+        .select('id, name, my_name, avatar_url, gender, scratch_luck, created_at')
         .order('created_at', { ascending: true }),
       15_000,
       '加载成员'
@@ -286,6 +286,8 @@ export type LoginVerifyResult = {
   member_avatar?: string
   /** 0053 之后返回；空串表示未设置 */
   member_gender?: string
+  /** 0056 之后返回：high/low 档位，空串或缺失为默认档 */
+  member_scratch_luck?: string
 }
 
 /** 服务端口令校验；迁移 0035 未执行时返回 null，让开发环境保留旧流程兜底。 */
@@ -336,7 +338,14 @@ export async function createMember(name: string, code: string): Promise<Member> 
 
 export async function updateMember(
   id: string,
-  patch: { name?: string; code?: string; my_name?: string | null; avatar_url?: string | null; gender?: Gender | null }
+  patch: {
+    name?: string
+    code?: string
+    my_name?: string | null
+    avatar_url?: string | null
+    gender?: Gender | null
+    scratch_luck?: 'high' | 'low' | null
+  }
 ): Promise<void> {
   const { error } = await supabase.from('members').update(patch).eq('id', id)
   if (error) fail(error, '修改成员')

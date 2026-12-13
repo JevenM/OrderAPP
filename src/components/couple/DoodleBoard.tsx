@@ -75,6 +75,10 @@ export default function DoodleBoard({
   const rafRef = useRef(0)
   /** 已经为哪一对建过画布（pair 的 key），换对时重置 */
   const bootedRef = useRef('')
+  /** 加载序号：丢弃迟到的旧响应，防止把刚画好的笔回退成空画布 */
+  const loadSeqRef = useRef(0)
+  /** 保存中标记（同步 ref，避免异步间隙里轮询把 rev 回退） */
+  const savingRef = useRef(false)
 
   rowRef.current = row
 
@@ -149,24 +153,32 @@ export default function DoodleBoard({
         setLoading(false)
         return
       }
-      // 换了一对情侣（含管理员代看切换）：重新走一次「没有就建」
+      const seq = ++loadSeqRef.current
+      // 换了一对情侣（含管理员代看切换）：清掉上一对的 row，别拿旧 rev 参与乐观锁
       const key = pair.join(':')
       if (bootedRef.current !== key) {
         bootedRef.current = key
         setPending(null)
+        rowRef.current = null
+        setRow(null)
       }
       if (!silent) setLoading(true)
       try {
-        // 每对只建一次画布，之后只读
-        const next =
-          bootedRef.current === key && rowRef.current
-            ? await getCoupleDoodle(pair[0], pair[1])
-            : await ensureCoupleDoodle(pair[0], pair[1], memberId)
+        // 每次都先读库：设备 B 登录时必须从 couple_doodles 取 A 已落盘的笔画，
+        // 不能靠本地是否已有 row 来决定「读」还是「建」。只有确实没有行才建。
+        let next = await getCoupleDoodle(pair[0], pair[1])
+        if (!next) next = await ensureCoupleDoodle(pair[0], pair[1], memberId)
+        // 已有更新的加载请求在跑，旧结果一律丢弃
+        if (seq !== loadSeqRef.current) return
+        // 保存中的轮询结果不回写，否则会用旧 rev 盖掉刚画的笔
+        if (silent && savingRef.current) return
+        const current = rowRef.current
+        if (current && (next?.rev ?? -1) < current.rev) return
         setRow(next)
       } catch (e) {
-        toast.show(e instanceof Error ? e.message : '加载画布失败', 'err')
+        if (seq === loadSeqRef.current) toast.show(e instanceof Error ? e.message : '加载画布失败', 'err')
       } finally {
-        if (!silent) setLoading(false)
+        if (seq === loadSeqRef.current && !silent) setLoading(false)
       }
     },
     [pair, memberId, toast]
@@ -193,8 +205,9 @@ export default function DoodleBoard({
   const commit = useCallback(
     async (next: DoodleStroke[]) => {
       const base = rowRef.current
-      if (!base) return
+      if (!base || savingRef.current) return
       setPending(next)
+      savingRef.current = true
       setSaving(true)
       try {
         const ok = await saveDoodleStrokes({ row: base, strokes: next })
@@ -202,12 +215,16 @@ export default function DoodleBoard({
           setRow({ ...base, strokes: next, rev: base.rev + 1, updated_at: new Date().toISOString() })
         } else {
           toast.show('对方刚动了画布，已经同步成最新画面')
+          savingRef.current = false
           await load(true)
         }
       } catch (e) {
         toast.show(e instanceof Error ? e.message : '保存笔画失败', 'err')
+        savingRef.current = false
+        await load(true)
       } finally {
         setPending(null)
+        savingRef.current = false
         setSaving(false)
       }
     },
@@ -294,7 +311,11 @@ export default function DoodleBoard({
       <EmptyState
         icon="🎨"
         title="画布还没准备好"
-        hint={pair ? '可能还没有执行 0054 迁移（couple_doodles 表）' : '先和对方绑定之后才能一起画'}
+        hint={
+          pair
+            ? `当前对方是 ${friendName}，若不是 TA 请检查好友绑定；也可能是 0054 迁移（couple_doodles 表）还没执行`
+            : '管理视角下无法作画：请切换到某个成员视角，并确认已和对方绑定'
+        }
       />
     )
   }
@@ -309,9 +330,14 @@ export default function DoodleBoard({
               一人一轮最多 3 笔，落笔自动保存，换设备也不丢；交棒后轮到 {friendName}
             </p>
           </div>
-          <span className="chip shrink-0 border-brand-200 bg-brand-50 text-brand-600">
-            第 {Math.min(MAX_ROUNDS, rounds + 1)} / {MAX_ROUNDS} 轮
-          </span>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <button type="button" className="btn-ghost !px-2 !py-1 text-2xs" onClick={() => void load()}>
+              刷新
+            </button>
+            <span className="chip border-brand-200 bg-brand-50 text-brand-600">
+              第 {Math.min(MAX_ROUNDS, rounds + 1)} / {MAX_ROUNDS} 轮
+            </span>
+          </div>
         </div>
 
         <div

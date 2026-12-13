@@ -143,6 +143,8 @@ export interface Member {
   avatar_url?: string | null
   /** 性别（0053_member_gender.sql 之后才有；老数据为 null） */
   gender?: Gender | null
+  /** 刮刮乐概率档位（0056 之后才有）：high=高中奖率、low=低中奖率、null=默认；跟随成员 ID 不随昵称变 */
+  scratch_luck?: 'high' | 'low' | null
 }
 
 export interface Order {

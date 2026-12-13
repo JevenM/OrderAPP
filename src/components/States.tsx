@@ -132,3 +132,25 @@ export function SkeletonList({
     </div>
   )
 }
+
+/**
+ * 路由 / 懒加载的统一占位：App 的整页切页与干饭页的 tab 切换共用同一套骨架，
+ * 避免两处各写一份导致切页时占位高度/颜色不一致；模块内加载用 compact 变体。
+ */
+export function PageFallback({ compact = false }: { compact?: boolean }) {
+  if (compact) {
+    return (
+      <div className="flex min-h-40 items-center justify-center" aria-label="加载中" role="status">
+        <div className="skeleton h-3 w-24 rounded-full" />
+      </div>
+    )
+  }
+  // 外层 main 已统一提供 px-4 py-4：这里不再垫边距，否则骨架比真实页窄/宽导致切页横跳
+  return (
+    <div className="space-y-4" aria-label="加载中" role="status">
+      <div className="skeleton h-4 w-24 rounded-full bg-brand-100" />
+      <div className="skeleton h-24 rounded-2xl bg-brand-50" />
+      <div className="skeleton h-24 rounded-2xl bg-brand-50" />
+    </div>
+  )
+}

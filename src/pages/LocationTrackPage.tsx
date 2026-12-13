@@ -150,7 +150,7 @@ export default function LocationTrackPage({ embedded = false, partnerName }: Pro
 
   if (!canViewTrack || !partnerId) {
     return (
-      <div className="mx-auto max-w-md px-4 py-4">
+      <div className="mx-auto max-w-md">
         <EmptyState
           icon="🔒"
           title="TA 的位置轨迹暂未开放"
@@ -285,5 +285,5 @@ export default function LocationTrackPage({ embedded = false, partnerName }: Pro
   )
 
   if (embedded) return <>{content}</>
-  return <div className="mx-auto max-w-md space-y-4 px-4 py-4">{content}</div>
+  return <div className="mx-auto max-w-md space-y-4">{content}</div>
 }

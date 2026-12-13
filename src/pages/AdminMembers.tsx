@@ -37,7 +37,7 @@ export default function AdminMembers() {
   const [name, setName] = useState('')
   const [code, setCode] = useState(randomCode())
   const [busy, setBusy] = useState(false)
-  const [draft, setDraft] = useState<Record<string, { name: string; code: string; myName: string }>>({})
+  const [draft, setDraft] = useState<Record<string, { name: string; code: string; myName: string; luck: '' | 'high' | 'low' }>>({})
 
   useEffect(() => {
     setMyName(adminName)
@@ -64,10 +64,16 @@ export default function AdminMembers() {
     }
   }
 
-  const val = (m: Member) => draft[m.id] ?? { name: m.name, code: m.code, myName: m.my_name ?? '' }
+  const val = (m: Member) =>
+    draft[m.id] ?? { name: m.name, code: m.code, myName: m.my_name ?? '', luck: m.scratch_luck ?? '' }
   const dirty = (m: Member) => {
     const d = val(m)
-    return d.name !== m.name || d.code !== m.code || d.myName !== (m.my_name ?? '')
+    return (
+      d.name !== m.name ||
+      d.code !== m.code ||
+      d.myName !== (m.my_name ?? '') ||
+      d.luck !== (m.scratch_luck ?? '')
+    )
   }
 
   const add = async () => {
@@ -104,8 +110,13 @@ export default function AdminMembers() {
     if (!c) return toast.show('邀请码不能为空', 'err')
     if (members.some((x) => x.id !== m.id && x.code === c)) return toast.show('邀请码重复了', 'err')
     try {
-      await updateMember(m.id, { name: n, code: c, my_name: d.myName.trim() || null })
-      toast.show('已保存（改名 / 改码 / 称呼立即生效）')
+      await updateMember(m.id, {
+        name: n,
+        code: c,
+        my_name: d.myName.trim() || null,
+        scratch_luck: d.luck || null,
+      })
+      toast.show('已保存（改名 / 改码 / 称呼 / 刮刮乐档位立即生效）')
       reload()
     } catch (e) {
       toast.show((e as Error).message, 'err')
@@ -226,6 +237,25 @@ export default function AdminMembers() {
             />
           </div>
           <div>
+            <label className="mb-1 block text-[11px] text-slate-400">
+              刮刮乐档位（绑定成员 ID，改昵称不影响）
+            </label>
+            <select
+              className="input text-xs"
+              value={val(m).luck}
+              onChange={(e) =>
+                setDraft((d) => ({
+                  ...d,
+                  [m.id]: { ...val(m), luck: e.target.value as '' | 'high' | 'low' },
+                }))
+              }
+            >
+              <option value="">默认档 · 大奖 1% / 小奖 30%（总 31%）</option>
+              <option value="high">高档 · 大奖 1% / 小奖 36%（总 37%）</option>
+              <option value="low">低档 · 大奖 1% / 小奖 24%（总 25%）</option>
+            </select>
+          </div>
+          <div>
             <label className="mb-1 block text-[11px] text-slate-400">她看到我叫</label>
             <div className="flex items-center gap-2">
               <input
@@ -295,7 +325,7 @@ export default function AdminMembers() {
         <br />
         好友关系在顶部「更多」里的「好友关系管理」中设置：不是好友的账户互相看不到任何动态、点赞和评论。
         <br />
-        「她看到我叫」只对这一个人生效：A 看到我叫 maoge、B 看到我叫老干部，互不影响；留空则用上面那个统一昵称。
+        「她看到我叫」只对这一个人生效：A 看到我叫昵称甲、B 看到我叫昵称乙，互不影响；留空则用上面那个统一昵称。
       </p>
     </div>
   )
