@@ -3,9 +3,11 @@ import { createPortal } from 'react-dom'
 import { sfx } from '../lib/sfx'
 import {
   CELL_REVEAL_RATIO,
+  SCRATCH_PLAY_RULES,
   SCRATCH_ZODIAC,
   SCRATCH_ZODIAC_EMOJI,
   type ScratchCell,
+  type ScratchPlay,
   type ScratchTheme,
   type ScratchTier,
 } from '../lib/scratchThemes'
@@ -14,8 +16,8 @@ import {
  * 单张刮刮乐票面（参考国内福利彩票刮刮乐票面样式）：
  * - 外层：主题背景（配了图用图，没配图用渐变 + 暗纹兜底）+ 纸质纤维纹理
  * - 票头：主题名、副标题、彩票编号
- * - 多格玩法：票面印着「中奖号码」，刮奖区 3×3 小涂层格，
- *   每格藏着「号码 + 文字」，号码对上就赢该格奖励，全部刮开整票揭晓
+ * - 多格玩法：票面印着目标（号码 / 图符 / 目标分数 / 目标和），刮奖区 3×3 小涂层格；
+ *   号码对对碰、图符匹配、三图同款、大小比拼、相加凑数共用这套格面，规则由票面目标条说明
  * - 单格玩法（老票兼容）：一整块涂层，刮开 40% 自动整张揭晓
  * - 票尾：纯娱乐提示（没有任何充值 / 兑奖入口）
  *
@@ -258,8 +260,14 @@ interface Props {
   locked?: boolean
   /** 多格玩法：每个涂层格的内容；老卡没有这个字段，走单格涂层模式 */
   cells?: ScratchCell[]
-  /** 多格玩法：印在票面上的中奖号码（0-9） */
+  /** 多格玩法：印在票面上的目标号码 / 目标分数 / 目标和 */
   lucky?: number
+  /** 玩法：老票没有，按数字碰碰渲染 */
+  play?: ScratchPlay
+  /** 玩法规则文案：老票没有，按数字碰碰兜底 */
+  rule?: string
+  /** 图符玩法印在票面上的目标图符 */
+  targetSymbol?: string
 }
 
 export default function ScratchTicket({
@@ -272,11 +280,26 @@ export default function ScratchTicket({
   locked = false,
   cells,
   lucky,
+  play = 'match-number',
+  rule,
+  targetSymbol,
 }: Props) {
   const meta = TIER_META[tier]
   const zodiac = theme.id === 'shengxiao' ? SCRATCH_ZODIAC : ''
   const zodiacEmoji = zodiac ? (SCRATCH_ZODIAC_EMOJI[zodiac] ?? '🐉') : ''
   const multi = Array.isArray(cells) && cells.length > 0
+  const symbolPlay = play === 'symbol-one' || play === 'symbol-three'
+  const targetLabel = symbolPlay
+    ? play === 'symbol-three'
+      ? '集齐图符'
+      : '指定图符'
+    : play === 'compare'
+      ? '目标分数'
+      : play === 'sum'
+        ? '目标和'
+        : '中奖号码'
+  const targetValue = symbolPlay ? targetSymbol ?? '?' : lucky ?? '?'
+  const playRule = rule || SCRATCH_PLAY_RULES[play]
 
   /* 多格玩法：本地已刮开的格子。整票（数据库）揭晓后全部视为已开 */
   const [openSet, setOpenSet] = useState<Set<number>>(() => {
@@ -400,23 +423,23 @@ export default function ScratchTicket({
           </div>
         </div>
 
-        {/* 多格玩法：中奖号码条——真票上这行是印出来的，刮奖区里的号码和它对上就中奖 */}
+        {/* 多格玩法：目标条——号码 / 图符 / 目标分数 / 目标和都是印在票面上的 */}
         {multi && (
           <div
             className="mt-2 flex items-center gap-2 rounded-lg px-2.5 py-1"
             style={{ background: 'rgba(255,255,255,0.82)', boxShadow: 'inset 0 0 0 1px rgba(0,0,0,0.06)' }}
           >
             <span className="text-[10px] font-semibold" style={{ color: theme.panelInk }}>
-              中奖号码
+              {targetLabel}
             </span>
             <span
-              className="grid h-6 w-6 place-items-center rounded-full text-sm font-black shadow-sm"
+              className={`grid min-w-6 place-items-center rounded-full px-1 text-sm font-black shadow-sm ${symbolPlay ? 'h-7' : 'h-6'}`}
               style={{ color: theme.sealInk, background: theme.accent }}
             >
-              {lucky ?? '?'}
+              {targetValue}
             </span>
-            <span className="ml-auto text-[9px]" style={{ color: theme.panelInk, opacity: 0.66 }}>
-              刮出相同号码即得该格奖励
+            <span className="ml-auto text-right text-[9px] leading-tight" style={{ color: theme.panelInk, opacity: 0.66 }}>
+              {playRule}
             </span>
           </div>
         )}
@@ -453,10 +476,10 @@ export default function ScratchTicket({
                         <span className="absolute right-1 top-1 text-[10px] leading-none">🎉</span>
                       )}
                       <span
-                        className="text-base font-black leading-none tabular-nums"
+                        className={`${cell.symbol ? 'text-xl' : 'text-base'} font-black leading-none`}
                         style={{ color: open && cell.win ? '#b8860b' : theme.panelInk }}
                       >
-                        {cell.n}
+                        {cell.symbol ?? cell.n}
                       </span>
                       <span
                         className={`text-[8px] font-medium leading-tight ${

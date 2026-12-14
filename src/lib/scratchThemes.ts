@@ -151,6 +151,29 @@ export function themeOf(id?: string | null): ScratchTheme {
 
 export type ScratchTier = 'big' | 'small' | 'none'
 
+/** 刮刮乐玩法：数字对比 / 图符匹配 / 大小比拼 / 相加凑数 */
+export type ScratchPlay = 'match-number' | 'symbol-one' | 'symbol-three' | 'compare' | 'sum'
+export type ScratchPlayChoice = ScratchPlay | 'random'
+
+export const SCRATCH_PLAYS: { id: ScratchPlay; name: string; hint: string }[] = [
+  { id: 'match-number', name: '数字碰碰', hint: '刮出与目标相同的号码' },
+  { id: 'symbol-one', name: '图符匹配', hint: '刮出指定图符' },
+  { id: 'symbol-three', name: '三图同款', hint: '集齐 3 个相同图符' },
+  { id: 'compare', name: '大小比拼', hint: '我的分数大于目标分数' },
+  { id: 'sum', name: '相加凑数', hint: '3 个数字相加等于目标和' },
+]
+
+export const SCRATCH_PLAY_RULES: Record<ScratchPlay, string> = {
+  'match-number': '刮出相同号码即得该格奖励',
+  'symbol-one': '刮出指定图符即得该格奖励',
+  'symbol-three': '集齐 3 个指定图符即中奖',
+  compare: '刮出的分数大于目标分数即中奖',
+  sum: '3 个数字相加等于目标和即中奖',
+}
+
+/** 图符玩法用的图案池，10 个足够给三图同款做「中奖 3 个 + 其余不重复」 */
+export const SCRATCH_SYMBOLS = ['🍓', '🍊', '🍇', '🍒', '🌸', '⭐', '💎', '🐉', '🧧', '🎁']
+
 /**
  * 默认中奖概率（三者之和 = 1）：大奖 1% / 小奖 30% / 谢谢参与 69%。
  * 老票没有出票人信息时按这套默认口径展示。
@@ -280,12 +303,14 @@ export function fallbackTicketNo(cardId: string, theme: ScratchTheme): string {
  * ========================================================================== */
 
 export interface ScratchCell {
-  /** 印在这格涂层下的号码（0-9） */
+  /** 印在这格涂层下的号码 / 分数；图符玩法里不用 */
   n: number
   /** 涂层下的文字：中奖格是奖品，其余是安慰话 */
   prize: string
-  /** 号码是否等于中奖号码：等于就赢得这格 */
+  /** 这一格是否中奖（可能有多格同时中奖，如三图同款 / 相加凑数） */
   win: boolean
+  /** 图符玩法下这格藏的图案；数字玩法没有 */
+  symbol?: string
 }
 
 /** 刮奖区格子数量（3×3）。改成 12 就会自动排成 4×3，布局自适应 */
@@ -304,42 +329,129 @@ export const SCRATCH_CELL_FILLER: string[] = [
 ]
 
 /**
- * 出一整张票：先按出票人档位掷奖级，再摆格子。
- * - big / small：恰有一格号码命中，文案取对应奖池
- * - none：没有任何格命中，整票结果是谢谢参与
+ * 出一整张票：先按出票人档位掷奖级，再按所选玩法摆格子。
+ * - 老票没有 play 字段，票面按「数字碰碰」渲染，历史记录不变样
+ * - 中奖格可能不止一个（三图同款 / 相加凑数），但整票只记一个奖品
  * - prize 是整票结果（历史记录、通知里显示的就是它）
  */
-export function drawScratchCells(luck?: string | null): {
+export function drawScratchCells(
+  luck?: string | null,
+  choice: ScratchPlayChoice = 'random'
+): {
   tier: ScratchTier
   prize: string
   lucky: number
+  play: ScratchPlay
+  rule: string
+  targetSymbol?: string
   cells: ScratchCell[]
 } {
   const odds = oddsOf(luck)
   const roll = Math.random()
-  const tier: ScratchTier =
-    roll < odds.big ? 'big' : roll < odds.big + odds.small ? 'small' : 'none'
-  const lucky = Math.floor(Math.random() * (SCRATCH_CELL_MAX + 1))
+  const tier: ScratchTier = roll < odds.big ? 'big' : roll < odds.big + odds.small ? 'small' : 'none'
+  const play: ScratchPlay =
+    choice === 'random' ? SCRATCH_PLAYS[Math.floor(Math.random() * SCRATCH_PLAYS.length)].id : choice
+  const won = tier !== 'none'
+  const winPrize = won ? pickOne(tier === 'big' ? SCRATCH_POOL.big : SCRATCH_POOL.small) : ''
+
+  const rand = (min: number, max: number) => min + Math.floor(Math.random() * (max - min + 1))
+  const shuffled = <T,>(list: readonly T[]): T[] => {
+    const a = [...list]
+    for (let i = a.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1))
+      ;[a[i], a[j]] = [a[j], a[i]]
+    }
+    return a
+  }
+  const pickSlots = (count: number) =>
+    shuffled(Array.from({ length: SCRATCH_CELL_COUNT }, (_, i) => i)).slice(0, count)
 
   const cells: ScratchCell[] = Array.from({ length: SCRATCH_CELL_COUNT }, () => ({ n: 0, prize: '', win: false }))
-  const winPrize = tier === 'big' ? pickOne(SCRATCH_POOL.big) : tier === 'small' ? pickOne(SCRATCH_POOL.small) : ''
-  if (tier !== 'none') {
-    // 中奖格随机放一个位置，刮的时候才有悬念
-    const idx = Math.floor(Math.random() * cells.length)
-    cells[idx] = { n: lucky, prize: winPrize, win: true }
+  let lucky = 0
+  let targetSymbol: string | undefined
+
+  if (play === 'match-number') {
+    lucky = rand(0, SCRATCH_CELL_MAX)
+    const otherNumbers = Array.from({ length: SCRATCH_CELL_MAX + 1 }, (_, i) => i).filter((n) => n !== lucky)
+    for (const cell of cells) cell.n = pickOne(otherNumbers)
+    if (won) {
+      const idx = pickSlots(1)[0]
+      cells[idx] = { n: lucky, prize: winPrize, win: true }
+    }
+  } else if (play === 'symbol-one') {
+    targetSymbol = pickOne(SCRATCH_SYMBOLS)
+    const others = SCRATCH_SYMBOLS.filter((s) => s !== targetSymbol)
+    for (const cell of cells) cell.symbol = pickOne(others)
+    if (won) {
+      const idx = pickSlots(1)[0]
+      cells[idx] = { n: 0, symbol: targetSymbol, prize: winPrize, win: true }
+    }
+  } else if (play === 'symbol-three') {
+    targetSymbol = pickOne(SCRATCH_SYMBOLS)
+    const others = shuffled(SCRATCH_SYMBOLS.filter((s) => s !== targetSymbol))
+    if (won) {
+      pickSlots(3).forEach((idx) => {
+        cells[idx] = { n: 0, symbol: targetSymbol, prize: winPrize, win: true }
+      })
+      let oi = 0
+      for (const cell of cells) if (!cell.win) cell.symbol = others[oi++ % others.length]
+    } else {
+      for (const cell of cells) cell.symbol = pickOne(others)
+      // 非中奖票最多出现 2 个指定图符，绝不让玩家误以为中了大奖
+      pickSlots(2).forEach((idx) => {
+        cells[idx].symbol = targetSymbol
+      })
+    }
+  } else if (play === 'compare') {
+    lucky = rand(3, 8)
+    for (const cell of cells) cell.n = rand(0, lucky)
+    if (won) {
+      const idx = pickSlots(1)[0]
+      cells[idx] = { n: lucky + rand(1, 5), prize: winPrize, win: true }
+    }
+  } else {
+    // 相加凑数：中奖格 3 个数命中目标和；其余格都大于目标，避免第二组解
+    lucky = rand(15, 24)
+    if (won) {
+      let a = 0
+      let b = 0
+      let c = 0
+      for (let i = 0; i < 50; i++) {
+        a = rand(1, 9)
+        b = rand(1, 9)
+        c = lucky - a - b
+        if (c >= 1 && c <= 9) break
+      }
+      if (c < 1 || c > 9) {
+        a = Math.min(9, lucky - 2)
+        b = Math.min(9, lucky - a - 1)
+        c = lucky - a - b
+      }
+      const slots = pickSlots(3)
+      ;[a, b, c].forEach((n, k) => {
+        cells[slots[k]] = { n, prize: winPrize, win: true }
+      })
+      for (const cell of cells) if (!cell.win) cell.n = lucky + rand(1, 6)
+    } else {
+      for (const cell of cells) cell.n = lucky + rand(1, 6)
+    }
   }
 
-  // 其余格子：号码必须避开中奖号码；安慰话洗一遍牌，格与格不重复
-  const fillers = [...SCRATCH_CELL_FILLER].sort(() => Math.random() - 0.5)
+  const fillers = shuffled(SCRATCH_CELL_FILLER)
   let fi = 0
   for (const cell of cells) {
     if (cell.win) continue
-    let n = lucky
-    while (n === lucky) n = Math.floor(Math.random() * (SCRATCH_CELL_MAX + 1))
-    cell.n = n
     cell.prize = fillers[fi % fillers.length]
     fi += 1
   }
 
-  return { tier, prize: tier === 'none' ? pickOne(SCRATCH_POOL.none) : winPrize, lucky, cells }
+  return {
+    tier,
+    prize: won ? winPrize : pickOne(SCRATCH_POOL.none),
+    lucky,
+    play,
+    rule: SCRATCH_PLAY_RULES[play],
+    targetSymbol,
+    cells,
+  }
 }

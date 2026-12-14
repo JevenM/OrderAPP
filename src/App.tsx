@@ -61,7 +61,8 @@ const SettingsPage = lazy(() => import('./pages/SettingsPage'))
 /** 互动空间开关；好友管理面板不对普通用户展示 */
 export const ENABLE_FRIENDS = true
 
-const HOME: Record<Role, string> = { her: '/dining', me: '/admin' }
+/** 普通成员落地就是「干饭」的三餐面板；管理端仍进后台（底栏没有干饭入口） */
+const HOME: Record<Role, string> = { her: '/dining?tab=meals', me: '/admin' }
 
 export default function App() {
   // 实时通道探测在 realtime.ts 模块加载时自动跑（早于 React 渲染），

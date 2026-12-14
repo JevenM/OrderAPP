@@ -5,6 +5,7 @@ import { useToast } from '../components/Toast'
 import Pager from '../components/Pager'
 import DateField from '../components/DateField'
 import { PageFallback, SkeletonList } from '../components/States'
+import { Modal } from '../components/Modal'
 import CoupleModuleGrid from '../components/couple/CoupleModuleGrid'
 import WarmthCard from '../components/couple/WarmthCard'
 import {
@@ -126,12 +127,14 @@ import { DARES } from '../lib/darePrompts'
 import { markActive, useIsPeerOnline } from '../lib/presence'
 import {
   DEFAULT_THEME_ID,
+  SCRATCH_PLAYS,
   SCRATCH_THEMES,
   drawScratchCells,
   fallbackTicketNo,
   makeTicketNo,
   themeOf,
   tierOf,
+  type ScratchPlayChoice,
   type ScratchThemeId,
 } from '../lib/scratchThemes'
 import { trackModule } from '../lib/activity'
@@ -1090,6 +1093,19 @@ function readScratchTheme(): ScratchThemeId {
   return DEFAULT_THEME_ID
 }
 
+/** 玩法选择存本机：默认随机，下次进来还记得上次选的玩法 */
+const SCRATCH_PLAY_KEY = 'couple-scratch-play'
+
+function readScratchPlay(): ScratchPlayChoice {
+  try {
+    const saved = localStorage.getItem(SCRATCH_PLAY_KEY)
+    if (saved === 'random' || SCRATCH_PLAYS.some((p) => p.id === saved)) return saved as ScratchPlayChoice
+  } catch {
+    // 隐私模式读不到就用随机玩法
+  }
+  return 'random'
+}
+
 /**
  * 单张票的票面与涂层都在 ScratchTicket 里：
  * 主题背景、票头编号、刮奖区银粉涂层、40% 自动揭晓、刮擦音效。
@@ -1540,7 +1556,24 @@ export default function CouplePage() {
    *  - 「我的票」按卡片上存的主题显示，切主题不会把已抽的票换掉
    *  - 只影响下一张新票 */
   const [scratchTheme, setScratchTheme] = useState<ScratchThemeId>(() => readScratchTheme())
+  const [scratchPlay, setScratchPlay] = useState<ScratchPlayChoice>(() => readScratchPlay())
   const [scratchSfxOn, setScratchSfxOn] = useState(sfxEnabled)
+  /* 刮刮乐每日门禁：三餐打卡 → 真心话作答 → 才能抽卡 / 刮开 */
+  const [scratchGateReady, setScratchGateReady] = useState(false)
+  const [scratchGateStage, setScratchGateStage] = useState<'meal' | 'truth' | null>(null)
+  const [scratchGatePrompt, setScratchGatePrompt] = useState('')
+  const [scratchGateAnswer, setScratchGateAnswer] = useState('')
+  const [scratchGateSaving, setScratchGateSaving] = useState(false)
+  const scratchGateDismissedRef = useRef('')
+
+  const chooseScratchPlay = (p: ScratchPlayChoice) => {
+    setScratchPlay(p)
+    try {
+      localStorage.setItem(SCRATCH_PLAY_KEY, p)
+    } catch {
+      // 存不了就只在本次会话生效
+    }
+  }
 
   // 音效开关是全局的：别的游戏里切了，这里的铃铛也跟着变
   useEffect(() => subscribeSfx(() => setScratchSfxOn(sfxEnabled())), [])
@@ -1916,7 +1949,23 @@ export default function CouplePage() {
   )
   const loveMessage = LOVE_MESSAGES[dayNumber() % LOVE_MESSAGES.length]
   const mealDone = (list: Meal[]) => REQUIRED_SLOTS.filter((s) => list.some((m) => m.slot === s)).length
-  const loveUnlocked = Boolean(friendId) && mealDone(myMeals) === 3 && mealDone(peerMeals) === 3
+  const myMealsDone = mealDone(myMeals) === REQUIRED_SLOTS.length
+  const loveUnlocked = Boolean(friendId) && myMealsDone && mealDone(peerMeals) === 3
+
+  /* 刮刮乐门禁：今天已经刮开就直接放行；否则今天要答过一题真心话才算解锁。
+     三餐只看本人：对方是否打卡不影响我能不能刮自己的票。 */
+  const scratchToday = scratchDay(new Date().toISOString())
+  const myScratchCard = scratchGame?.state.cards?.[myId]
+  const scratchedToday = !!myScratchCard?.revealed_at && scratchDay(myScratchCard.revealed_at) === scratchToday
+  const truthAnsweredToday = truthHistory.some(
+    (r) =>
+      r.type === 'truth' &&
+      r.sender_id === memberId &&
+      !!r.answer &&
+      !!r.answered_at &&
+      scratchDay(r.answered_at) === scratchToday
+  )
+  const scratchUnlocked = scratchedToday || truthAnsweredToday
 
   /* 爱心树：今天每人打完三餐各浇 1 次水，两人都打完才算「共同的一天」，连续天数才 +1 */
   const treeWateredMine = mealDone(myMeals) === REQUIRED_SLOTS.length
@@ -2507,6 +2556,74 @@ export default function CouplePage() {
     }
   }, [memberId, friendId])
 
+  /** 进入刮刮乐时刷新三项前置数据：今日打卡、今日答题、今日是否已刮开 */
+  const runScratchGateCheck = useCallback(async () => {
+    if (!ready) return
+    setScratchGateReady(false)
+    await Promise.all([reloadScratch(true), reloadMeals(), reloadTruthHistory()])
+    setScratchGateReady(true)
+  }, [ready, reloadScratch, reloadMeals, reloadTruthHistory])
+
+  /** 抽卡 / 刮开被拦下时主动弹门禁；之前点「稍后再说」关掉的，再操作会重新弹 */
+  const openScratchGate = useCallback(() => {
+    if (scratchUnlocked) return
+    scratchGateDismissedRef.current = ''
+    setScratchGateStage(myMealsDone ? 'truth' : 'meal')
+  }, [scratchUnlocked, myMealsDone])
+
+  useEffect(() => {
+    if (activeModule !== 'scratch' || !scratchGateReady) return
+    if (scratchedToday || truthAnsweredToday || scratchGateDismissedRef.current === scratchToday) {
+      setScratchGateStage(null)
+      setScratchGatePrompt('')
+      setScratchGateAnswer('')
+      return
+    }
+    setScratchGateStage(myMealsDone ? 'truth' : 'meal')
+  }, [activeModule, scratchGateReady, scratchedToday, truthAnsweredToday, myMealsDone, scratchToday])
+
+  /* 门禁题目与正式模块同口径：对方出的题优先，其次公共池里没答过的，最后才循环公共池 */
+  useEffect(() => {
+    if (scratchGateStage !== 'truth' || scratchGatePrompt) return
+    const pool = truthPromptPool.filter((p) => !usedTruthPrompts.has(p))
+    const list = peerTruthPending.length
+      ? peerTruthPending
+      : pool.length
+        ? pool
+        : truthPromptPool.length
+          ? truthPromptPool
+          : TRUTH_PROMPTS
+    setScratchGatePrompt(list[Math.floor(Math.random() * list.length)] ?? '')
+  }, [scratchGateStage, scratchGatePrompt, peerTruthPending, truthPromptPool, usedTruthPrompts])
+
+  const submitScratchTruth = async () => {
+    const answer = scratchGateAnswer.trim()
+    if (!scratchGatePrompt) return
+    if (!answer) return toast.show('先把答案写上再提交哦～', 'err')
+    if (!memberId || !friendId) return toast.show('暂未检测到专属好友对象', 'err')
+    setScratchGateSaving(true)
+    try {
+      await createCoupleTruthDare({
+        userA: memberId,
+        userB: friendId,
+        senderId: memberId,
+        senderName: memberName || '我',
+        type: 'truth',
+        prompt: scratchGatePrompt,
+        answer,
+      })
+      setScratchGateStage(null)
+      setScratchGatePrompt('')
+      setScratchGateAnswer('')
+      await reloadTruthHistory()
+      toast.show('答案已提交，今天可以刮卡啦 💬')
+    } catch (error) {
+      toast.show((error as Error).message, 'err')
+    } finally {
+      setScratchGateSaving(false)
+    }
+  }
+
   /**
    * 爱心树：回溯最近 60 天的打卡，算出截至昨天的连续天数与累计浇水次数。
    * 刻意不查今天 —— 今天那份由页面拿当天打卡实时加上去，
@@ -2698,7 +2815,10 @@ export default function CouplePage() {
     } else if (m === 'countdown') {
       throttled('countdown', () => reloadCountdown(true))
     } else if (m === 'scratch') {
+      // 门禁三项数据都可能被实时更新：打卡完成 / 今日答题 / 今日已刮开
       throttled('scratch', () => reloadScratch(true))
+      throttled('meals', reloadMeals)
+      throttled('truth', () => reloadTruthHistory())
     } else if (m === 'wedding' || m === 'capsule' || m === 'topics') {
       // 时光胶囊 / 共同话题共用备婚的 jsonb 状态，收到推送同样要整表重拉
       throttled('wedding', () => reloadWedding(true))
@@ -2745,7 +2865,8 @@ export default function CouplePage() {
     } else if (m === 'countdown') {
       void reloadCountdown(countdownLoaded ? undefined : true)
     } else if (m === 'scratch') {
-      void reloadScratch(scratchLoaded ? undefined : true)
+      // 进入时一次性拉齐打卡 / 答题 / 刮卡状态，再决定是否弹门禁
+      void runScratchGateCheck()
     } else if (m === 'wedding' || m === 'capsule' || m === 'topics') {
       // 进入时光胶囊 / 共同话题时同样要拉备婚状态，否则首次进入列表为空
       void reloadWedding(weddingLoaded ? undefined : true)
@@ -2753,7 +2874,7 @@ export default function CouplePage() {
       void reloadMeals()
       void loadLoveTreeOnce()
     }
-  }, [activeModule, ready, reloadWishes, reloadMessages, reloadQuiz, reloadTruthHistory, reloadBoard, reloadBoardHistory, reloadMines, reloadMinesHistory, reloadWufu, reloadWufuHistory, reloadGomoku, reloadGomokuHistory, reloadWatermelon, reloadWatermelonLogs, reloadDice, reloadDiceHistory, reloadCountdown, reloadScratch, reloadWedding, reloadMeals, loadLoveTreeOnce, boardLoaded, minesLoaded, wufuLoaded, gomokuLoaded, diceLoaded, countdownLoaded, scratchLoaded, weddingLoaded])
+  }, [activeModule, ready, reloadWishes, reloadMessages, reloadQuiz, reloadTruthHistory, reloadBoard, reloadBoardHistory, reloadMines, reloadMinesHistory, reloadWufu, reloadWufuHistory, reloadGomoku, reloadGomokuHistory, reloadWatermelon, reloadWatermelonLogs, reloadDice, reloadDiceHistory, reloadCountdown, runScratchGateCheck, reloadWedding, reloadMeals, loadLoveTreeOnce, boardLoaded, minesLoaded, wufuLoaded, gomokuLoaded, diceLoaded, countdownLoaded, scratchLoaded, weddingLoaded])
 
   useRealtime(
     channelKey,
@@ -4566,6 +4687,7 @@ export default function CouplePage() {
    */
   const drawScratchCard = async () => {
     if (!memberId || !friendId) return toast.show('暂未检测到专属好友对象', 'err')
+    if (!scratchUnlocked) return openScratchGate()
     if (scratchSaving) return
     setScratchSaving(true)
     try {
@@ -4577,10 +4699,10 @@ export default function CouplePage() {
         return toast.show('今天已经刮过啦，明天再来吧～')
       }
       const theme = themeOf(scratchTheme)
-      // 出票这一刻就把整张票定死：中奖号码、每个格子下的号码与文字、整票结果
+      // 出票这一刻就把整张票定死：玩法、目标、每个格子下的内容、整票结果
       // 档位跟随成员 ID（scratch_luck），改昵称不影响概率；成员表优先，迁移未跑时回退默认
       const luck = (memberId && members.find((m) => m.id === memberId)?.scratch_luck) || scratchLuck
-      const { tier, prize, lucky, cells } = drawScratchCells(luck)
+      const { tier, prize, lucky, play, rule, targetSymbol, cells } = drawScratchCells(luck, scratchPlay)
       const at = new Date().toISOString()
       const card: CoupleScratchCard = {
         id: crypto.randomUUID(),
@@ -4593,6 +4715,9 @@ export default function CouplePage() {
         ticket_no: makeTicketNo(theme, new Date(at)),
         tier,
         lucky,
+        play,
+        rule,
+        targetSymbol,
         cells,
       }
       // 只替换自己这张票，对方的票和历史记录原样带过去
@@ -4600,7 +4725,7 @@ export default function CouplePage() {
       await upsertCoupleScratch(memberId, friendId, state)
       const [a, b] = orderedPair(memberId, friendId)
       setScratchGame({ member_a: a, member_b: b, state, updated_at: at })
-      toast.show(`🎫「${theme.name}」出票啦，中奖号码是 ${lucky}，开刮！`)
+      toast.show(`🎫「${theme.name}」出票啦，${rule}（目标 ${targetSymbol ?? lucky}），开刮！`)
     } catch (error) {
       toast.show((error as Error).message, 'err')
     } finally {
@@ -4611,6 +4736,7 @@ export default function CouplePage() {
   /** 刮开自己的票揭晓：刮满 40% 自动触发；记录里写「谁刮的 + 结果」，双方都看得到 */
   const revealScratch = async () => {
     if (!memberId || !friendId || scratchSaving) return
+    if (!scratchUnlocked) return openScratchGate()
     setScratchSaving(true)
     try {
       // 同样以服务端为准：本地这张票可能已经被别的标签页或对方刮开了
@@ -6948,7 +7074,7 @@ export default function CouplePage() {
                 <div>
                   <h3 className="font-semibold">🎫 情侣刮刮乐</h3>
                   <p className="mt-1 text-xs text-slate-400">
-                    刮开刮奖区和「中奖号码」相同的号码，就能赢得那格下的奖励；全刮开整票揭晓。
+                    多种玩法；按票面规则兑奖，全刮开整票揭晓。
                   </p>
                 </div>
                 <button
@@ -6960,6 +7086,12 @@ export default function CouplePage() {
                   {scratchSfxOn ? '🔔' : '🔕'}
                 </button>
               </div>
+
+              {!scratchUnlocked && (
+                <p className="rounded-xl bg-amber-50 px-3 py-2 text-[11px] leading-relaxed text-amber-700 dark:bg-amber-500/10">
+                  🔒 今日首次刮卡：先完成自己的三餐打卡，再回答一道真心话，之后就能抽卡刮开；今天已经刮开过则不再检查。
+                </p>
+              )}
 
               {/* 票面主题：切换只影响下一张新票，已经抽出来的票保持原样 */}
               <div className="space-y-1.5">
@@ -7005,6 +7137,36 @@ export default function CouplePage() {
                   })}
                 </div>
               </div>
+
+              {/* 玩法：数字 / 图符 / 大小 / 相加，切换只影响下一张新票 */}
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-slate-500">玩法</span>
+                  <span className="text-[10px] text-slate-400">只影响下一张新票</span>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    title="每张票随机一种玩法"
+                    className={`chip ${scratchPlay === 'random' ? 'border-rose-300 bg-rose-50 text-rose-600' : ''}`}
+                    onClick={() => chooseScratchPlay('random')}
+                  >
+                    🎲 随机玩法
+                  </button>
+                  {SCRATCH_PLAYS.map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      title={p.hint}
+                      className={`chip ${scratchPlay === p.id ? 'border-rose-300 bg-rose-50 text-rose-600' : ''}`}
+                      onClick={() => chooseScratchPlay(p.id)}
+                    >
+                      {p.name}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
               {/* 我的票：自己抽、自己刮 */}
               {(() => {
                 const mine = scratchGame?.state.cards?.[myId]
@@ -7041,7 +7203,7 @@ export default function CouplePage() {
                               hour: '2-digit',
                               minute: '2-digit',
                             })}`
-                          : '逐格刮开，对上中奖号码'}
+                          : '逐格刮开，按票面规则兑奖'}
                       </span>
                     </div>
                     {/* key 用票 id：换新票时整张票重建，涂层才会重新铺满，不会沿用上一张刮过的状态 */}
@@ -7054,6 +7216,9 @@ export default function CouplePage() {
                       revealed={!!mine.revealed_at}
                       onReveal={() => void revealScratch()}
                       lucky={mine.lucky}
+                      play={mine.play}
+                      rule={mine.rule}
+                      targetSymbol={mine.targetSymbol}
                       cells={mine.cells}
                     />
                     {mine.revealed_at ? (
@@ -7102,6 +7267,9 @@ export default function CouplePage() {
                       onReveal={() => undefined}
                       locked={!theirs.revealed_at}
                       lucky={theirs.lucky}
+                      play={theirs.play}
+                      rule={theirs.rule}
+                      targetSymbol={theirs.targetSymbol}
                       cells={theirs.cells}
                     />
                   </div>
@@ -7823,6 +7991,69 @@ export default function CouplePage() {
           </div>
         </div>
       )}
+
+      {/* 刮刮乐每日门禁：三餐未完成跳转打卡，已完成先答一道真心话 */}
+      <Modal
+        open={!!scratchGateStage && !scratchUnlocked}
+        onClose={() => {
+          if (scratchGateStage === 'meal') scratchGateDismissedRef.current = scratchToday
+          setScratchGateStage(null)
+        }}
+        title={scratchGateStage === 'meal' ? '先完成今日三餐打卡' : '先回答一道真心话'}
+      >
+        {scratchGateStage === 'meal' ? (
+          <div className="space-y-3">
+            <p className="text-xs text-slate-500">今天你自己打完三餐后，才能刮开自己的那张票；对方也一样各查各的。</p>
+            <div className="rounded-2xl bg-slate-50 p-3">
+              <MealCheck label="我的打卡" list={myMeals} />
+            </div>
+            <button
+              type="button"
+              className="btn-primary w-full"
+              onClick={() => {
+                scratchGateDismissedRef.current = scratchToday
+                setScratchGateStage(null)
+                navigate('/meals')
+              }}
+            >
+              去干饭 - 三餐打卡
+            </button>
+            <button
+              type="button"
+              className="btn-ghost w-full"
+              onClick={() => {
+                scratchGateDismissedRef.current = scratchToday
+                setScratchGateStage(null)
+              }}
+            >
+              稍后再说
+            </button>
+          </div>
+        ) : (
+          <div className="space-y-3">
+            <p className="text-xs text-slate-500">
+              从真心话题库抽一道题（对方出的题优先），提交答案后今天就能继续刮卡。
+            </p>
+            <div className="rounded-2xl bg-rose-50 p-4 text-sm font-medium leading-relaxed text-rose-700">
+              {scratchGatePrompt || '正在抽题…'}
+            </div>
+            <textarea
+              className="input min-h-24 w-full resize-none"
+              placeholder="写下你的答案…"
+              value={scratchGateAnswer}
+              onChange={(e) => setScratchGateAnswer(e.target.value)}
+            />
+            <button
+              type="button"
+              className="btn-primary w-full"
+              disabled={scratchGateSaving || !scratchGatePrompt || !scratchGateAnswer.trim()}
+              onClick={() => void submitScratchTruth()}
+            >
+              {scratchGateSaving ? '提交中…' : '提交答案并解锁刮卡'}
+            </button>
+          </div>
+        )}
+      </Modal>
 
       {/* 抽签推送弹框：对方抽中心愿时弹一次，关闭后不再弹 */}
       {drawModal && (
