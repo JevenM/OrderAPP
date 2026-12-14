@@ -255,7 +255,7 @@ export const SCRATCH_POOL: Record<ScratchTier, string[]> = {
   ],
 }
 
-const pickOne = (list: string[]): string => list[Math.floor(Math.random() * list.length)]
+const pickOne = <T,>(list: readonly T[]): T => list[Math.floor(Math.random() * list.length)]
 
 // 开发期兜底：万一有人在奖池里写了重复金额，控制台直接喊出来，别等到线上才发现
 if (import.meta.env.DEV) {
