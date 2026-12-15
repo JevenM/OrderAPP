@@ -3,9 +3,10 @@ import { createPortal } from 'react-dom'
 import { sfx } from '../lib/sfx'
 import {
   CELL_REVEAL_RATIO,
-  SCRATCH_PLAY_RULES,
   SCRATCH_ZODIAC,
   SCRATCH_ZODIAC_EMOJI,
+  playOf,
+  ruleOf,
   type ScratchCell,
   type ScratchPlay,
   type ScratchTheme,
@@ -280,7 +281,7 @@ export default function ScratchTicket({
   locked = false,
   cells,
   lucky,
-  play = 'match-number',
+  play,
   rule,
   targetSymbol,
 }: Props) {
@@ -288,18 +289,19 @@ export default function ScratchTicket({
   const zodiac = theme.id === 'shengxiao' ? SCRATCH_ZODIAC : ''
   const zodiacEmoji = zodiac ? (SCRATCH_ZODIAC_EMOJI[zodiac] ?? '🐉') : ''
   const multi = Array.isArray(cells) && cells.length > 0
-  const symbolPlay = play === 'symbol-one' || play === 'symbol-three'
+  const resolvedPlay = playOf({ play })
+  const symbolPlay = resolvedPlay === 'symbol-one' || resolvedPlay === 'symbol-three'
   const targetLabel = symbolPlay
-    ? play === 'symbol-three'
+    ? resolvedPlay === 'symbol-three'
       ? '集齐图符'
       : '指定图符'
-    : play === 'compare'
+    : resolvedPlay === 'compare'
       ? '目标分数'
-      : play === 'sum'
+      : resolvedPlay === 'sum'
         ? '目标和'
         : '中奖号码'
   const targetValue = symbolPlay ? targetSymbol ?? '?' : lucky ?? '?'
-  const playRule = rule || SCRATCH_PLAY_RULES[play]
+  const playRule = ruleOf({ play, rule })
 
   /* 多格玩法：本地已刮开的格子。整票（数据库）揭晓后全部视为已开 */
   const [openSet, setOpenSet] = useState<Set<number>>(() => {

@@ -174,6 +174,16 @@ export const SCRATCH_PLAY_RULES: Record<ScratchPlay, string> = {
 /** 图符玩法用的图案池，10 个足够给三图同款做「中奖 3 个 + 其余不重复」 */
 export const SCRATCH_SYMBOLS = ['🍓', '🍊', '🍇', '🍒', '🌸', '⭐', '💎', '🐉', '🧧', '🎁']
 
+/** 老票没有 play 字段时按数字碰碰展示；异常值也收敛到它，避免票面规则对不上格子 */
+export function playOf(card: { play?: ScratchPlay }): ScratchPlay {
+  return SCRATCH_PLAYS.some((p) => p.id === card.play) ? (card.play as ScratchPlay) : 'match-number'
+}
+
+/** 票面规则：优先用出票时存下的文案，老票 / 脏数据回落到该玩法的默认规则 */
+export function ruleOf(card: { play?: ScratchPlay; rule?: string }): string {
+  return card.rule || SCRATCH_PLAY_RULES[playOf(card)]
+}
+
 /**
  * 默认中奖概率（三者之和 = 1）：大奖 1% / 小奖 30% / 谢谢参与 69%。
  * 老票没有出票人信息时按这套默认口径展示。
@@ -396,8 +406,12 @@ export function drawScratchCells(
       let oi = 0
       for (const cell of cells) if (!cell.win) cell.symbol = others[oi++ % others.length]
     } else {
-      for (const cell of cells) cell.symbol = pickOne(others)
-      // 非中奖票最多出现 2 个指定图符，绝不让玩家误以为中了大奖
+      // 非中奖票：其余 9 个图符各用一次，再把其中 2 格换成指定图符。
+      // 这样既不会凑出 3 个指定图符，也不会出现 3 个别的相同图符却没中奖。
+      const pool = shuffled(others)
+      cells.forEach((cell, i) => {
+        cell.symbol = pool[i]
+      })
       pickSlots(2).forEach((idx) => {
         cells[idx].symbol = targetSymbol
       })

@@ -8,6 +8,8 @@ import {
   SCRATCH_SYMBOLS,
   drawScratchCells,
   oddsOf,
+  playOf,
+  ruleOf,
   type ScratchPlay,
 } from './scratchThemes'
 
@@ -100,5 +102,67 @@ describe('刮刮乐玩法', () => {
   it('随机玩法只会落到已配置的玩法上', () => {
     const draw = drawScratchCells(null, 'random')
     expect(SCRATCH_PLAYS.some((p) => p.id === draw.play)).toBe(true)
+  })
+
+  it('老票与异常玩法值都回落到数字碰碰规则', () => {
+    expect(playOf({})).toBe('match-number')
+    expect(playOf({ play: 'bogus' as unknown as ScratchPlay })).toBe('match-number')
+    expect(playOf({ play: 'sum' })).toBe('sum')
+    expect(ruleOf({})).toBe(SCRATCH_PLAY_RULES['match-number'])
+    expect(ruleOf({ play: 'symbol-three' })).toBe(SCRATCH_PLAY_RULES['symbol-three'])
+    expect(ruleOf({ play: 'sum', rule: '自定义规则和' })).toBe('自定义规则和')
+  })
+
+  it('随机批量出票时格子始终符合所选玩法规则', () => {
+    for (const p of SCRATCH_PLAYS) {
+      for (let i = 0; i < 80; i++) {
+        const draw = drawScratchCells(null, p.id)
+        const wins = draw.cells.filter((c) => c.win)
+        expect(draw.play).toBe(p.id)
+        expect(draw.rule).toBe(SCRATCH_PLAY_RULES[p.id])
+
+        if (draw.tier === 'none') {
+          expect(wins).toHaveLength(0)
+        } else {
+          expect(wins.length).toBeGreaterThan(0)
+        }
+
+        if (p.id === 'match-number') {
+          expect(wins).toHaveLength(draw.tier === 'none' ? 0 : 1)
+          expect(wins.every((c) => c.n === draw.lucky)).toBe(true)
+          expect(draw.cells.filter((c) => !c.win).every((c) => c.n !== draw.lucky)).toBe(true)
+        } else if (p.id === 'symbol-one') {
+          expect(wins).toHaveLength(draw.tier === 'none' ? 0 : 1)
+          expect(wins.every((c) => c.symbol === draw.targetSymbol)).toBe(true)
+          expect(draw.cells.filter((c) => !c.win).every((c) => c.symbol !== draw.targetSymbol)).toBe(true)
+        } else if (p.id === 'symbol-three') {
+          const counts = new Map<string, number>()
+          draw.cells.forEach((c) => counts.set(c.symbol!, (counts.get(c.symbol!) ?? 0) + 1))
+          expect(counts.get(draw.targetSymbol!)).toBe(draw.tier === 'none' ? 2 : 3)
+          // 绝不能出现「三个非指定图符相同却没中奖」的票面
+          for (const [symbol, count] of counts) {
+            if (symbol !== draw.targetSymbol) expect(count).toBeLessThan(3)
+          }
+          expect(wins.every((c) => c.symbol === draw.targetSymbol)).toBe(true)
+        } else if (p.id === 'compare') {
+          expect(wins).toHaveLength(draw.tier === 'none' ? 0 : 1)
+          expect(wins.every((c) => c.n > draw.lucky)).toBe(true)
+          expect(draw.cells.filter((c) => !c.win).every((c) => c.n <= draw.lucky)).toBe(true)
+        } else {
+          expect(draw.tier === 'none' || wins.reduce((sum, c) => sum + c.n, 0) === draw.lucky).toBe(true)
+          // 任意 3 格凑出目标和的组合，必须正好是那 3 个中奖格
+          for (let a = 0; a < 9; a++) {
+            for (let b = a + 1; b < 9; b++) {
+              for (let c = b + 1; c < 9; c++) {
+                const sum = draw.cells[a].n + draw.cells[b].n + draw.cells[c].n
+                if (sum === draw.lucky) {
+                  expect(draw.cells[a].win && draw.cells[b].win && draw.cells[c].win).toBe(true)
+                }
+              }
+            }
+          }
+        }
+      }
+    }
   })
 })

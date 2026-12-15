@@ -25,6 +25,15 @@ export type ChangelogEntry = {
 /** 最新的排在最前面 */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '2.6.1',
+    date: '2026-12-15',
+    title: '刮刮乐玩法票面一致性修复',
+    items: [
+      { kind: 'fix', text: '三图同款未中奖票现在保证不会刮出任意三个相同图符，避免看起来中奖却没中奖' },
+      { kind: 'fix', text: '票面规则统一按出票时存下的玩法解析，老票与异常数据回落到数字碰碰；我的票下方提示也改为显示实际玩法规则' },
+    ],
+  },
+  {
     version: '2.6.0',
     date: '2026-12-14',
     title: '刮刮乐每日门禁与多种玩法',

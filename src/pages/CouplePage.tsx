@@ -132,6 +132,7 @@ import {
   drawScratchCells,
   fallbackTicketNo,
   makeTicketNo,
+  ruleOf,
   themeOf,
   tierOf,
   type ScratchPlayChoice,
@@ -7233,7 +7234,7 @@ export default function CouplePage() {
                     ) : (
                       <p className="text-center text-[10px] text-slate-400">
                         {mine.cells?.length
-                          ? '逐格刮开涂层，号码对上「中奖号码」的那格就是奖励'
+                          ? `逐格刮开涂层，按票面规则兑奖：${ruleOf(mine)}`
                           : '用手指在银色涂层上来回刮开'}
                       </p>
                     )}
