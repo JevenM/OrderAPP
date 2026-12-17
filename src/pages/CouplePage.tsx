@@ -8001,59 +8001,64 @@ export default function CouplePage() {
           setScratchGateStage(null)
         }}
         title={scratchGateStage === 'meal' ? '先完成今日三餐打卡' : '先回答一道真心话'}
+        className="max-w-sm"
       >
-        {scratchGateStage === 'meal' ? (
-          <div className="space-y-3">
-            <p className="text-xs text-slate-500">今天你自己打完三餐后，才能刮开自己的那张票；对方也一样各查各的。</p>
-            <div className="rounded-2xl bg-slate-50 p-3">
-              <MealCheck label="我的打卡" list={myMeals} />
+        <div className="px-4 pb-5 pt-3 sm:px-6 sm:pb-6">
+          {scratchGateStage === 'meal' ? (
+            <div className="space-y-3.5">
+              <p className="text-[13px] leading-relaxed text-slate-500">
+                今天你自己打完三餐后，才能刮开自己的那张票；对方也一样各查各的。
+              </p>
+              <div className="rounded-2xl bg-slate-50 p-3 sm:p-4">
+                <MealCheck label="我的打卡" list={myMeals} />
+              </div>
+              <button
+                type="button"
+                className="btn-primary min-h-11 w-full text-sm"
+                onClick={() => {
+                  scratchGateDismissedRef.current = scratchToday
+                  setScratchGateStage(null)
+                  navigate('/meals')
+                }}
+              >
+                去干饭 - 三餐打卡
+              </button>
+              <button
+                type="button"
+                className="btn-ghost min-h-11 w-full text-sm"
+                onClick={() => {
+                  scratchGateDismissedRef.current = scratchToday
+                  setScratchGateStage(null)
+                }}
+              >
+                稍后再说
+              </button>
             </div>
-            <button
-              type="button"
-              className="btn-primary w-full"
-              onClick={() => {
-                scratchGateDismissedRef.current = scratchToday
-                setScratchGateStage(null)
-                navigate('/meals')
-              }}
-            >
-              去干饭 - 三餐打卡
-            </button>
-            <button
-              type="button"
-              className="btn-ghost w-full"
-              onClick={() => {
-                scratchGateDismissedRef.current = scratchToday
-                setScratchGateStage(null)
-              }}
-            >
-              稍后再说
-            </button>
-          </div>
-        ) : (
-          <div className="space-y-3">
-            <p className="text-xs text-slate-500">
-              从真心话题库抽一道题（对方出的题优先），提交答案后今天就能继续刮卡。
-            </p>
-            <div className="rounded-2xl bg-rose-50 p-4 text-sm font-medium leading-relaxed text-rose-700">
-              {scratchGatePrompt || '正在抽题…'}
+          ) : (
+            <div className="space-y-3.5">
+              <p className="text-[13px] leading-relaxed text-slate-500">
+                从真心话题库抽一道题（对方出的题优先），提交答案后今天就能继续刮卡。
+              </p>
+              <div className="break-words rounded-2xl bg-rose-50 p-3.5 text-sm font-medium leading-relaxed text-rose-700 sm:p-4">
+                {scratchGatePrompt || '正在抽题…'}
+              </div>
+              <textarea
+                className="input min-h-28 w-full resize-none"
+                placeholder="写下你的答案…"
+                value={scratchGateAnswer}
+                onChange={(e) => setScratchGateAnswer(e.target.value)}
+              />
+              <button
+                type="button"
+                className="btn-primary min-h-11 w-full text-sm"
+                disabled={scratchGateSaving || !scratchGatePrompt || !scratchGateAnswer.trim()}
+                onClick={() => void submitScratchTruth()}
+              >
+                {scratchGateSaving ? '提交中…' : '提交答案并解锁刮卡'}
+              </button>
             </div>
-            <textarea
-              className="input min-h-24 w-full resize-none"
-              placeholder="写下你的答案…"
-              value={scratchGateAnswer}
-              onChange={(e) => setScratchGateAnswer(e.target.value)}
-            />
-            <button
-              type="button"
-              className="btn-primary w-full"
-              disabled={scratchGateSaving || !scratchGatePrompt || !scratchGateAnswer.trim()}
-              onClick={() => void submitScratchTruth()}
-            >
-              {scratchGateSaving ? '提交中…' : '提交答案并解锁刮卡'}
-            </button>
-          </div>
-        )}
+          )}
+        </div>
       </Modal>
 
       {/* 抽签推送弹框：对方抽中心愿时弹一次，关闭后不再弹 */}

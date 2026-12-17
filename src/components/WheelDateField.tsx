@@ -166,7 +166,10 @@ export default function WheelDateField({
       skipToggleRef.current = false
       return
     }
-    if (!open) needsScrollRef.current = true
+    if (!open) {
+      needsScrollRef.current = true
+      setPos(null)
+    }
     setOpen(!open)
   }
 

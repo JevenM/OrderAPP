@@ -25,6 +25,24 @@ export type ChangelogEntry = {
 /** 最新的排在最前面 */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '2.6.3',
+    date: '2026-12-17',
+    title: '修复日历浮层打开时跳位',
+    items: [
+      { kind: 'fix', text: '日历浮层改为 Portal 挂到 body：避免卡片按下时的 scale 变换改变 fixed 参考系，导致浮层先出现在右下角、松手后再跳到正确位置' },
+      { kind: 'fix', text: '月历与滚轮日历每次打开都清空上一次的坐标，避免沿旧位置闪一帧' },
+    ],
+  },
+  {
+    version: '2.6.2',
+    date: '2026-12-17',
+    title: '弹窗窄屏适配与订单评分归属',
+    items: [
+      { kind: 'fix', text: '刮刮乐每日门禁弹窗补齐内边距，文字自动换行、按钮加大触控区并适配不同宽度手机' },
+      { kind: 'improve', text: '订单星级只允许下单人评价自己点的菜；对方点的单只显示对方已打的分，界面与数据层都做了限制，避免互相评价冲突' },
+    ],
+  },
+  {
     version: '2.6.1',
     date: '2026-12-15',
     title: '刮刮乐玩法票面一致性修复',

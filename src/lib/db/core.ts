@@ -4684,6 +4684,14 @@ export async function saveDishRating(input: {
   const pair = couplePair(input.userA, input.userB)
   if (!pair[0] || !pair[1] || pair[0] === pair[1]) throw new Error('还没有绑定另一半，暂时不能评分')
   if (input.raterId !== pair[0] && input.raterId !== pair[1]) throw new Error('只能给自己这一对点过的菜评分')
+  // 数据层再挡一道：只有下单人能评分，避免绕过界面替对方点菜打分
+  const { data: order, error: orderError } = await supabase
+    .from('orders')
+    .select('member_id')
+    .eq('id', input.orderId)
+    .maybeSingle()
+  if (orderError) fail(orderError, '校验订单归属')
+  if (!order || order.member_id !== input.raterId) throw new Error('只能给自己点的订单打分')
   const dishName = input.dishName.trim().replace(/\s+/g, ' ')
   if (!dishName) throw new Error('菜名不能为空')
   const rating = Math.max(1, Math.min(5, Math.round(input.rating)))

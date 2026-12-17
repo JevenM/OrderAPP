@@ -284,7 +284,9 @@ export default function OrdersPage() {
 
   /** 给一道菜打分：先亮星再落库，失败回滚 */
   const rateDish = async (item: OrderWithItems['items'][number], rating: number) => {
+    // 只有下单人能给这单的菜打分；对方点的单由对方自己评价，就像外卖不能替商家评价菜品
     if (!detailOrder || !memberId || !partnerId) return
+    if (detailOrder.member_id !== memberId) return
     const name = item.dish_name.trim().replace(/\s+/g, ' ')
     const before = myRatings[name] ?? 0
     setMyRatings((prev) => ({ ...prev, [name]: rating }))
@@ -482,8 +484,8 @@ export default function OrdersPage() {
                       const nameKey = i.dish_name.trim().replace(/\s+/g, ' ')
                       const mine = myRatings[nameKey] ?? 0
                       const peer = peerRatings[nameKey] ?? 0
-                      // 只有吃完的单才显示星级；其余状态视觉与以前完全一致
-                      const canRate = detailOrder.status === 'done' && !!memberId && !!partnerId
+                      // 只有「我点的 + 已完成」才给打分；对方点的单由对方自己评价
+                      const canRate = detailIsMine && detailOrder.status === 'done' && !!memberId && !!partnerId
                       return (
                         <li
                           key={i.id}
@@ -495,7 +497,7 @@ export default function OrdersPage() {
                             </span>
                             <span className="shrink-0 text-slate-400">×{i.qty}</span>
                           </div>
-                          {canRate && (
+                          {canRate ? (
                             <div className="flex items-center gap-1">
                               <StarRow
                                 value={mine}
@@ -507,6 +509,15 @@ export default function OrdersPage() {
                                 <span className="ml-auto shrink-0 text-2xs text-slate-400">TA {peer}★</span>
                               )}
                             </div>
+                          ) : (
+                            detailOrder.status === 'done' &&
+                            !detailIsMine && (
+                              <div className="flex items-center justify-end">
+                                <span className="shrink-0 text-2xs text-slate-400">
+                                  {peer > 0 ? `${partnerName} 已评 ${peer}★` : `${partnerName} 还没评价`}
+                                </span>
+                              </div>
+                            )
                           )}
                         </li>
                       )
@@ -516,7 +527,11 @@ export default function OrdersPage() {
                   <p className="text-sm text-slate-400">（没有选菜，只有留言）</p>
                 )}
                 {detailOrder.status === 'done' && detailOrder.items.length > 0 && (
-                  <p className="text-2xs text-slate-400">点星给每道菜打分，会算进「我们的常点榜」</p>
+                  <p className="text-2xs text-slate-400">
+                    {detailIsMine
+                      ? '点星给每道菜打分，会算进「我们的常点榜」'
+                      : `${partnerName} 点的菜由 TA 自己评价`}
+                  </p>
                 )}
               </div>
 

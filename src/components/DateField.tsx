@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { formatCnDate, inRange, monthLabel, monthMatrix, parseDay, shiftMonth, WEEK_LABELS } from '../lib/calendar'
 import { todayStr } from '../lib/date'
 
@@ -37,6 +38,7 @@ export default function DateField({
 }: Props) {
   const [open, setOpen] = useState(false)
   const wrapRef = useRef<HTMLDivElement>(null)
+  const panelRef = useRef<HTMLDivElement>(null)
   /** 浮层坐标：open 时按触发器的位置算一次，viewport 内限位 + 上下翻转 */
   const [pos, setPos] = useState<{ top?: number; bottom?: number; left: number; width: number } | null>(null)
   const today = todayStr()
@@ -55,7 +57,8 @@ export default function DateField({
   useEffect(() => {
     if (!open) return
     const onDown = (e: PointerEvent) => {
-      if (!wrapRef.current?.contains(e.target as Node)) setOpen(false)
+      const target = e.target as Node
+      if (!wrapRef.current?.contains(target) && !panelRef.current?.contains(target)) setOpen(false)
     }
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setOpen(false)
@@ -96,9 +99,14 @@ export default function DateField({
     if (open && floating) measure()
   }, [open, floating, measure])
 
-  /** 展开 / 收起；坐标交给上面的 layout effect 在首帧前算好 */
+  /** 展开 / 收起；每次打开都丢掉上一次的坐标，避免带着旧位置闪一帧 */
   const toggle = () => {
-    setOpen((v) => !v)
+    if (open) {
+      setOpen(false)
+      return
+    }
+    setPos(null)
+    setOpen(true)
   }
 
   // 浮层跟着页面滚动保持贴合触发器（只重算坐标，不关闭，避免一闪就没）
@@ -222,18 +230,22 @@ export default function DateField({
       {floating ? (
         /* 浮层：fixed 定位到触发器下方（视口限位 / 空间不足翻到上方），不撑破表单行。
            坐标就绪后才挂载，且只过渡透明度/缩放——top/left 变化走滚动跟随时立即生效，
-           不再出现「先在下方显示、再跳到目标位置」的拖动残影 */
-        pos && (
-          <div
-            id={panelId}
-            style={pos}
-            className={`fixed z-[70] origin-top transition-[opacity,transform] duration-200 ease-out ${
-              open ? 'pointer-events-auto scale-100 opacity-100' : 'pointer-events-none scale-95 opacity-0'
-            }`}
-          >
-            {panel}
-          </div>
-        )
+           必须 Portal 到 body：卡片 :active 的 scale 会创建 transform 包含块，
+           fixed 留在卡片内会先按卡片定位，松手后 transform 消失才跳回视口坐标。 */
+        pos &&
+          createPortal(
+            <div
+              ref={panelRef}
+              id={panelId}
+              style={pos}
+              className={`fixed z-[70] origin-top transition-[opacity,transform] duration-200 ease-out ${
+                open ? 'pointer-events-auto scale-100 opacity-100' : 'pointer-events-none scale-95 opacity-0'
+              }`}
+            >
+              {panel}
+            </div>,
+            document.body
+          )
       ) : (
         /* 高度折叠：内容高度未知也能顺滑展开/收起 */
         <div id={panelId} className={`collapse-grid ${open ? 'is-open' : ''}`}>
