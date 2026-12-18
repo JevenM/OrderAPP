@@ -25,6 +25,16 @@ export type ChangelogEntry = {
 /** 最新的排在最前面 */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '2.6.4',
+    date: '2026-12-18',
+    title: '刮刮乐票面与刮擦真实感升级',
+    items: [
+      { kind: 'improve', text: '票面增加纸纤维、印刷网点、压痕与齿孔裁切边；银粉涂层加折光斑、划痕高光和边缘暗边，更像实体彩票' },
+      { kind: 'new', text: '按住刮奖区时显示跟随手指的小铲子，带轻微倾斜变化；松手、取消或揭晓后立刻隐藏，不遮挡票面' },
+      { kind: 'improve', text: '刮动时掉落少量银粉碎屑，按时间与距离节流、单格最多 24 个并自动回收；减弱动态效果时自动关闭' },
+    ],
+  },
+  {
     version: '2.6.3',
     date: '2026-12-17',
     title: '修复日历浮层打开时跳位',

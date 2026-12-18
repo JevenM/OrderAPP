@@ -40,9 +40,20 @@ const TIER_META: Record<ScratchTier, { icon: string; label: string }> = {
   none: { icon: '😅', label: '谢谢参与' },
 }
 
-/** 纸纤维：两层极细的横竖条纹，叠在背景上就是「印刷纸」的手感 */
-const PAPER_FIBER =
-  'repeating-linear-gradient(0deg, rgba(255,255,255,0.055) 0 1px, transparent 1px 3px), repeating-linear-gradient(90deg, rgba(0,0,0,0.045) 0 1px, transparent 1px 4px)'
+/**
+ * 纸纤维 + 印刷网点 + 极细斜纹：三层叠在一起才像实体彩票的涂布纸，
+ * 不是一块纯色渐变。全部是 CSS 渐变，不新增图片资源。
+ */
+const PAPER_TEXTURE_STYLE = {
+  backgroundImage: [
+    'repeating-linear-gradient(0deg, rgba(255,255,255,0.06) 0 1px, transparent 1px 3px)',
+    'repeating-linear-gradient(90deg, rgba(0,0,0,0.05) 0 1px, transparent 1px 4px)',
+    'radial-gradient(circle, rgba(15,23,42,0.055) 0 0.6px, transparent 0.8px)',
+    'repeating-linear-gradient(45deg, rgba(255,255,255,0.035) 0 1px, transparent 1px 5px)',
+  ].join(', '),
+  backgroundSize: 'auto, auto, 5px 5px, auto',
+  backgroundPosition: '0 0, 0 0, 1px 2px, 0 0',
+}
 
 /* ------------------------------ 银粉涂层 ------------------------------ */
 
@@ -83,6 +94,46 @@ function paintCover(ctx: CanvasRenderingContext2D, w: number, h: number, hint = 
     ctx.stroke()
   }
 
+  // 4) 折光斑：银粉在灯下有明暗流动，不是一块均匀灰
+  const sheen = ctx.createRadialGradient(w * 0.28, h * 0.18, 0, w * 0.28, h * 0.18, Math.max(w, h) * 0.85)
+  sheen.addColorStop(0, 'rgba(255,255,255,0.46)')
+  sheen.addColorStop(0.38, 'rgba(255,255,255,0.12)')
+  sheen.addColorStop(1, 'rgba(255,255,255,0)')
+  ctx.fillStyle = sheen
+  ctx.fillRect(0, 0, w, h)
+
+  // 5) 不规则压痕：亮线下方垫一条暗边，像指甲刮过银粉留下的划痕
+  const scratches = Math.round((w * h) / (COVER_W * COVER_H) * 26)
+  ctx.lineCap = 'round'
+  for (let i = 0; i < scratches; i += 1) {
+    const x = Math.random() * w
+    const y = Math.random() * h
+    const len = (0.03 + Math.random() * 0.12) * w
+    const angle = -0.35 + Math.random() * 0.7
+    const dx = Math.cos(angle) * len
+    const dy = Math.sin(angle) * len
+    ctx.strokeStyle = 'rgba(72,84,102,0.20)'
+    ctx.lineWidth = 1.6
+    ctx.beginPath()
+    ctx.moveTo(x, y + 1)
+    ctx.lineTo(x + dx, y + dy + 1)
+    ctx.stroke()
+    ctx.strokeStyle = 'rgba(255,255,255,0.42)'
+    ctx.lineWidth = 1
+    ctx.beginPath()
+    ctx.moveTo(x, y)
+    ctx.lineTo(x + dx, y + dy)
+    ctx.stroke()
+  }
+
+  // 6) 涂层边缘：上左高光、下右暗边，像压实的银粉边
+  ctx.strokeStyle = 'rgba(255,255,255,0.38)'
+  ctx.lineWidth = 2
+  ctx.strokeRect(1, 1, w - 2, h - 2)
+  ctx.strokeStyle = 'rgba(86,98,116,0.22)'
+  ctx.lineWidth = 1
+  ctx.strokeRect(2, 2, w - 4, h - 4)
+
   if (!hint) return
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
@@ -118,17 +169,46 @@ function ScratchLayer({
   sound: () => void
 }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
+  const toolRef = useRef<HTMLDivElement | null>(null)
+  const flakesRef = useRef<HTMLDivElement | null>(null)
   const drawingRef = useRef(false)
   const doneRef = useRef(false)
   const lastRef = useRef<{ x: number; y: number } | null>(null)
+  const lastClientXRef = useRef<number | null>(null)
   const lastCheckRef = useRef(0)
   const lastSoundRef = useRef(0)
+  const lastFlakeRef = useRef(0)
+  const lastFlakePointRef = useRef<{ x: number; y: number } | null>(null)
+  const flakeTimersRef = useRef(new Set<number>())
+
+  /** 小铲子直接改 DOM transform：pointermove 不触发 React 重渲染，跟手更稳 */
+  const moveTool = (clientX: number, clientY: number, dx = 0) => {
+    const tool = toolRef.current
+    const rect = canvasRef.current?.getBoundingClientRect()
+    if (!tool || !rect) return
+    const scale = Math.min(1, Math.max(0.72, radiusScale))
+    const tilt = Math.max(-16, Math.min(16, dx * 0.55))
+    tool.style.transform = `translate3d(${clientX - rect.left}px, ${clientY - rect.top}px, 0) translate(-50%, -72%) rotate(${-18 + tilt}deg) scale(${scale})`
+    tool.style.opacity = '1'
+  }
+
+  const hideTool = () => {
+    if (toolRef.current) toolRef.current.style.opacity = '0'
+  }
 
   useEffect(() => {
     const canvas = canvasRef.current
     const ctx = canvas?.getContext('2d')
     if (ctx) paintCover(ctx, width, height, hint)
   }, [width, height, hint])
+
+  useEffect(
+    () => () => {
+      flakeTimersRef.current.forEach((timer) => window.clearTimeout(timer))
+      flakeTimersRef.current.clear()
+    },
+    []
+  )
 
   /** 按 8px 步长采样 alpha 通道，算刮开比例 */
   const checkCleared = () => {
@@ -148,7 +228,43 @@ function ScratchLayer({
     }
     if (total > 0 && cleared / total >= ratio) {
       doneRef.current = true
+      hideTool()
       onClear()
+    }
+  }
+
+  /** 银粉碎屑：按时间 + 距离双节流，单图层最多 24 个节点，动画结束自动回收 */
+  const spawnFlakes = (clientX: number, clientY: number) => {
+    const box = flakesRef.current
+    const rect = canvasRef.current?.getBoundingClientRect()
+    if (!box || !rect || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    const now = performance.now()
+    if (now - lastFlakeRef.current < 50) return
+    const px = clientX - rect.left
+    const py = clientY - rect.top
+    const last = lastFlakePointRef.current
+    if (last && Math.hypot(px - last.x, py - last.y) < 8) return
+    lastFlakeRef.current = now
+    lastFlakePointRef.current = { x: px, y: py }
+
+    for (let i = 0; i < 3 && box.childElementCount < 24; i += 1) {
+      const flake = document.createElement('span')
+      const size = 2 + Math.random() * 3
+      flake.className = 'st-scratch-flake'
+      flake.style.left = `${px + (Math.random() - 0.5) * 12}px`
+      flake.style.top = `${py + (Math.random() - 0.5) * 8}px`
+      flake.style.width = `${size}px`
+      flake.style.height = `${size}px`
+      flake.style.background = Math.random() > 0.5 ? 'rgba(255,255,255,0.95)' : 'rgba(148,163,184,0.9)'
+      flake.style.setProperty('--flake-dx', `${((Math.random() - 0.5) * 28).toFixed(1)}px`)
+      flake.style.setProperty('--flake-dy', `${(8 + Math.random() * 18).toFixed(1)}px`)
+      flake.style.setProperty('--flake-spin', `${Math.round((Math.random() - 0.5) * 180)}deg`)
+      box.appendChild(flake)
+      const timer = window.setTimeout(() => {
+        flake.remove()
+        flakeTimersRef.current.delete(timer)
+      }, 760)
+      flakeTimersRef.current.add(timer)
     }
   }
 
@@ -178,6 +294,7 @@ function ScratchLayer({
     ctx.arc(x, y, 29 * radiusScale, 0, Math.PI * 2)
     ctx.fill()
     lastRef.current = { x, y }
+    spawnFlakes(clientX, clientY)
 
     const now = performance.now()
     // 刮擦声按 60ms 节流：太密会糊成一片噪音
@@ -193,36 +310,70 @@ function ScratchLayer({
   }
 
   return (
-    <canvas
-      ref={canvasRef}
-      width={width}
-      height={height}
-      className="absolute inset-0 h-full w-full cursor-pointer select-none"
-      style={{ touchAction: 'none' }}
-      onPointerDown={(event) => {
-        drawingRef.current = true
-        lastRef.current = null
-        event.currentTarget.setPointerCapture(event.pointerId)
-        eraseAt(event.clientX, event.clientY)
-      }}
-      onPointerMove={(event) => {
-        if (!drawingRef.current) return
-        eraseAt(event.clientX, event.clientY)
-      }}
-      onPointerUp={() => {
-        drawingRef.current = false
-        lastRef.current = null
-        checkCleared()
-      }}
-      onPointerCancel={() => {
-        drawingRef.current = false
-        lastRef.current = null
-      }}
-      onPointerLeave={() => {
-        drawingRef.current = false
-        lastRef.current = null
-      }}
-    />
+    <>
+      <canvas
+        ref={canvasRef}
+        width={width}
+        height={height}
+        className="absolute inset-0 h-full w-full cursor-pointer select-none"
+        style={{ touchAction: 'none' }}
+        onPointerDown={(event) => {
+          drawingRef.current = true
+          lastRef.current = null
+          lastClientXRef.current = event.clientX
+          event.currentTarget.setPointerCapture(event.pointerId)
+          moveTool(event.clientX, event.clientY)
+          eraseAt(event.clientX, event.clientY)
+        }}
+        onPointerMove={(event) => {
+          if (!drawingRef.current) return
+          const dx = lastClientXRef.current === null ? 0 : event.clientX - lastClientXRef.current
+          lastClientXRef.current = event.clientX
+          moveTool(event.clientX, event.clientY, dx)
+          eraseAt(event.clientX, event.clientY)
+        }}
+        onPointerUp={() => {
+          drawingRef.current = false
+          lastRef.current = null
+          lastClientXRef.current = null
+          hideTool()
+          checkCleared()
+        }}
+        onPointerCancel={() => {
+          drawingRef.current = false
+          lastRef.current = null
+          lastClientXRef.current = null
+          hideTool()
+        }}
+        onPointerLeave={() => {
+          drawingRef.current = false
+          lastRef.current = null
+          lastClientXRef.current = null
+          hideTool()
+        }}
+      />
+
+      {/* 小铲子与银粉只活在涂层这一层，3×3 多格不会串位；整层不吃指针事件 */}
+      <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden>
+        <div ref={flakesRef} className="absolute inset-0" />
+        <div ref={toolRef} className="st-scratch-tool absolute left-0 top-0 opacity-0">
+          <svg viewBox="0 0 48 48" width="46" height="46" aria-hidden>
+            <g transform="rotate(-12 24 24)">
+              <rect x="21.5" y="3" width="5" height="24" rx="2.5" fill="#92400e" />
+              <rect x="22.5" y="4" width="2" height="22" rx="1" fill="#d97706" opacity="0.85" />
+              <path
+                d="M13.5 26.5h21l-3.2 12.2c-0.45 1.75-2.05 3-3.85 3h-6.9c-1.8 0-3.4-1.25-3.85-3z"
+                fill="#cbd5e1"
+                stroke="#64748b"
+                strokeWidth="1.4"
+              />
+              <path d="M16.5 29h15.5l-1.4 5.5H17.9z" fill="#f1f5f9" opacity="0.85" />
+              <path d="M19.6 27h8.8" stroke="#94a3b8" strokeWidth="1" opacity="0.7" />
+            </g>
+          </svg>
+        </div>
+      </div>
+    </>
   )
 }
 
@@ -383,8 +534,9 @@ export default function ScratchTicket({
         />
       )}
 
-      {/* 纸质纤维 + 四角柔光：让票面不像纯色块 */}
-      <div className="absolute inset-0 opacity-70" aria-hidden style={{ backgroundImage: PAPER_FIBER }} />
+      {/* 纸质纤维 + 印刷网点 + 压痕裁切边：让票面不像纯色块 */}
+      <div className="absolute inset-0 opacity-80" aria-hidden style={PAPER_TEXTURE_STYLE} />
+      <div className="st-paper-edge absolute inset-0" aria-hidden />
       <div
         className="absolute inset-0"
         aria-hidden
@@ -428,7 +580,7 @@ export default function ScratchTicket({
         {/* 多格玩法：目标条——号码 / 图符 / 目标分数 / 目标和都是印在票面上的 */}
         {multi && (
           <div
-            className="mt-2 flex items-center gap-2 rounded-lg px-2.5 py-1"
+            className="st-print-inset mt-2 flex items-center gap-2 rounded-lg px-2.5 py-1"
             style={{ background: 'rgba(255,255,255,0.82)', boxShadow: 'inset 0 0 0 1px rgba(0,0,0,0.06)' }}
           >
             <span className="text-[10px] font-semibold" style={{ color: theme.panelInk }}>
@@ -552,7 +704,7 @@ export default function ScratchTicket({
         {/* 多格玩法：汇总条——没刮完显示进度，刮完显示整票结果 */}
         {multi && (
           <div
-            className="mt-2 flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5"
+            className="st-print-inset mt-2 flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5"
             style={{ background: 'rgba(255,255,255,0.82)', boxShadow: 'inset 0 0 0 1px rgba(0,0,0,0.06)' }}
           >
             <span className="text-[9px] font-semibold" style={{ color: theme.panelInk, opacity: 0.72 }}>

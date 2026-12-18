@@ -858,6 +858,79 @@ html.dark .glass-solid {
   }
 }
 
+/* ------------------------------ 刮刮乐票面真实感 ------------------------------
+   只作用于票面局部：纸边压痕、印刷内阴影、小铲子和银粉碎屑。
+   类名统一 st- 前缀，避免和通用 dialog / cal-day 动画撞名。 */
+.st-paper-edge {
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.55),
+    inset 1px 0 0 rgb(255 255 255 / 0.3),
+    inset 0 -2px 0 rgb(15 23 42 / 0.08),
+    inset -1px 0 0 rgb(15 23 42 / 0.06);
+}
+.st-paper-edge::before,
+.st-paper-edge::after {
+  content: '';
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  height: 4px;
+  background-image: radial-gradient(circle, rgb(255 255 255 / 0.62) 0 1.2px, transparent 1.4px);
+  background-size: 9px 4px;
+  opacity: 0.75;
+}
+.st-paper-edge::before {
+  top: 3px;
+}
+.st-paper-edge::after {
+  bottom: 3px;
+  transform: rotate(180deg);
+}
+
+.st-print-inset {
+  box-shadow:
+    inset 0 1px 2px rgb(15 23 42 / 0.09),
+    inset 0 -1px 0 rgb(255 255 255 / 0.72);
+}
+
+.st-scratch-tool {
+  width: 46px;
+  height: 46px;
+  filter: drop-shadow(0 3px 3px rgb(15 23 42 / 0.35));
+  transition: opacity 90ms ease-out;
+  will-change: transform, opacity;
+}
+.st-scratch-tool svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.st-scratch-flake {
+  position: absolute;
+  display: block;
+  border-radius: 9999px;
+  pointer-events: none;
+  box-shadow: 0 0 2px rgb(255 255 255 / 0.7);
+  animation: scratch-flake-fly 720ms cubic-bezier(0.22, 0.61, 0.36, 1) forwards;
+  will-change: transform, opacity;
+}
+
+@keyframes scratch-flake-fly {
+  0% {
+    opacity: 0.95;
+    transform: translate3d(0, 0, 0) rotate(0deg) scale(1);
+  }
+  70% {
+    opacity: 0.65;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--flake-dx, 0px), var(--flake-dy, 14px), 0)
+      rotate(var(--flake-spin, 0deg)) scale(0.4);
+  }
+}
+
 /* 系统开启「减弱动态效果」时关掉位移类动画，照顾晕动/省电场景；
    骨架改用缓慢呼吸（只变透明度），仍然能看出「正在加载」。 */
 @media (prefers-reduced-motion: reduce) {
