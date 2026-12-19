@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  acceptTogetherRequest,
   clearTogetherLocation,
   clearTogetherSession,
+  joinTogetherSession,
   listTogetherLocations,
-  setTogetherRequest,
   upsertTogetherLocation,
   type TogetherLocationRow,
 } from '../lib/db'
@@ -15,6 +14,7 @@ import {
   TOGETHER_NEAR_METERS,
   TOGETHER_REQUEST_TTL,
   TOGETHER_SESSION_TTL,
+  type TogetherPhase,
 } from '../lib/locationVisibility'
 import { useRealtime } from '../lib/realtime'
 import { useLocationSettings } from '../store/locationSettings'
@@ -30,7 +30,7 @@ import { useToast } from './Toast'
 export default function TogetherStatus() {
   const toast = useToast()
   const { memberId, role } = useSession()
-  const { pair, partnerId, settings } = useLocationSettings()
+  const { pair, partnerId, settings, reload } = useLocationSettings()
   const [locations, setLocations] = useState<TogetherLocationRow[]>([])
   /** 位置是否仍在 2 分钟有效期：只在跨边界时更新，避免每 5 秒重渲染整组件 */
   const [valid, setValid] = useState(false)
@@ -42,6 +42,10 @@ export default function TogetherStatus() {
   const lastCoordsRef = useRef<{ latitude: number; longitude: number; accuracy: number } | null>(null)
   const sharingRef = useRef(false)
   const clearingRef = useRef(false)
+  /** 点击后先按乐观状态回显，不等数据库往返；数据库/推送追上后自动让位 */
+  const [optimisticPhase, setOptimisticPhase] = useState<TogetherPhase | null>(null)
+  /** 防止用户以为没点上而连点：一次点击的写库完成前忽略后续点击 */
+  const actionRef = useRef(false)
 
   const load = useCallback(async () => {
     if (!memberId || !partnerId) {
@@ -60,13 +64,23 @@ export default function TogetherStatus() {
 
   useEffect(() => { void load() }, [load])
 
-  const phase = resolveTogetherPhase(settings, memberId ?? '', now)
+  /** 真实数据库阶段只用于决策；按钮显示可以先用乐观状态，避免点完几秒没反应 */
+  const serverPhase = resolveTogetherPhase(settings, memberId ?? '', now)
+  const phase = optimisticPhase ?? serverPhase
   const sessionActive = isTogetherSessionActive(settings, now)
   /** 过期但库里还是 pending/accepted 时，惰性清一次，避免红心一直跳 */
   const sessionExpired = Boolean(
     settings && settings.together_state !== 'idle' &&
     (!settings.together_expires_at || Date.parse(settings.together_expires_at) <= now)
   )
+
+  // 数据库会话一变（自己写成功或对方点了），乐观状态就功成身退
+  const sessionKey = settings
+    ? `${settings.together_state}|${settings.together_requester ?? ''}|${settings.together_expires_at ?? ''}`
+    : 'none'
+  useEffect(() => {
+    setOptimisticPhase(null)
+  }, [sessionKey])
 
   useEffect(() => {
     if (phase === 'idle') return
@@ -170,27 +184,60 @@ export default function TogetherStatus() {
   }
 
   const stopSharing = async () => {
-    stopWatch()
-    setValid(false)
-    if (memberId) await clearTogetherLocation(memberId).catch(() => {})
-    if (memberId && partnerId) await clearTogetherSession(memberId, partnerId).catch(() => {})
-    await load()
+    if (actionRef.current) return
+    actionRef.current = true
+    setOptimisticPhase('idle')
+    try {
+      stopWatch()
+      setValid(false)
+      if (memberId) await clearTogetherLocation(memberId).catch(() => {})
+      if (memberId && partnerId) await clearTogetherSession(memberId, partnerId).catch(() => {})
+      reload()
+      await load()
+    } finally {
+      actionRef.current = false
+    }
   }
 
   /** 点红心 = 「我已准备好同在」；先点的一方落 pending，后点的一方落 accepted */
-  const joinSharing = () => {
+  const joinSharing = async () => {
+    if (actionRef.current) return
     if (!memberId || !partnerId) return toast.show('先添加好友，再开启同在检测', 'err')
     if (!window.isSecureContext || !navigator.geolocation) return toast.show('定位需要 HTTPS 环境和浏览器定位支持', 'err')
+    actionRef.current = true
+    // 先用本地阶段立即回显；真正落库由 joinTogetherSession 再读一次数据库决定，
+    // 避免本地状态过期时把对方的 pending 覆盖成自己的新邀请。
+    const desired: TogetherPhase = serverPhase === 'pending-theirs' ? 'accepted' : 'pending-mine'
+    setOptimisticPhase(desired)
     startWatch()
-    const alreadyPending = phase === 'pending-theirs'
-    const action = alreadyPending
-      ? acceptTogetherRequest(memberId, partnerId, TOGETHER_SESSION_TTL)
-      : setTogetherRequest(memberId, partnerId, memberId, TOGETHER_REQUEST_TTL)
-    void action.then(load).catch(() => toast.show('同在检测开启失败，请稍后再试', 'err'))
+    // 写失败时别让按钮卡在假状态；数据库追上后上面的 sessionKey effect 会先清掉
+    window.setTimeout(() => {
+      setOptimisticPhase((current) => (current === desired ? null : current))
+    }, 4_000)
+    try {
+      const result = await joinTogetherSession(
+        memberId,
+        partnerId,
+        memberId,
+        TOGETHER_REQUEST_TTL,
+        TOGETHER_SESSION_TTL
+      )
+      // 以数据库结果校正乐观状态：两人都点过就是 accepted，不再停在等待态
+      setOptimisticPhase(result === 'accepted' ? 'accepted' : 'pending-mine')
+      // 立刻回读配置表：不等 realtime / 10s 轮询，后点的一方马上进入 accepted
+      reload()
+      await load()
+    } catch {
+      setOptimisticPhase(null)
+      toast.show('同在检测开启失败，请稍后再试', 'err')
+    } finally {
+      actionRef.current = false
+    }
   }
 
   const onClick = () => {
-    if (phase === 'idle' || phase === 'pending-theirs') joinSharing()
+    if (actionRef.current) return
+    if (serverPhase === 'idle' || serverPhase === 'pending-theirs') void joinSharing()
     else void stopSharing()
   }
 

@@ -66,3 +66,9 @@ export function resolveTogetherPhase(
   if (cfg.together_state === 'accepted') return 'accepted'
   return cfg.together_requester === viewerId ? 'pending-mine' : 'pending-theirs'
 }
+
+/** 点红心时按库里的会话状态决定落 pending 还是 accepted；过期按 idle 处理 */
+export function resolveJoinDecision(cfg: PairLocationSettings | null, nowMs: number): 'pending' | 'accepted' {
+  if (!cfg || cfg.together_state === 'idle' || isTogetherSessionExpired(cfg, nowMs)) return 'pending'
+  return 'accepted'
+}

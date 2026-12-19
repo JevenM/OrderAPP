@@ -4,6 +4,7 @@ import {
   isTogetherSessionActive,
   isTogetherSessionExpired,
   partnerOf,
+  resolveJoinDecision,
   resolveTogetherPhase,
   TOGETHER_NEAR_METERS,
   TOGETHER_REQUEST_TTL,
@@ -94,5 +95,16 @@ describe('同在检测会话阶段', () => {
     expect(resolveTogetherPhase(null, 'A', now)).toBe('idle')
     const expired = cfg({ together_state: 'pending', together_requester: 'A', together_expires_at: iso('2026-12-05', 23) })
     expect(resolveTogetherPhase(expired, 'B', now)).toBe('idle')
+  })
+
+  it('点红心按库里状态决定：有活动会话就接受，空闲或过期才重新发起', () => {
+    expect(resolveJoinDecision(null, now)).toBe('pending')
+    expect(resolveJoinDecision(cfg(), now)).toBe('pending')
+    const pending = cfg({ together_state: 'pending', together_requester: 'A', together_expires_at: iso('2026-12-06', 1) })
+    expect(resolveJoinDecision(pending, now)).toBe('accepted')
+    const accepted = cfg({ together_state: 'accepted', together_expires_at: iso('2026-12-06', 1) })
+    expect(resolveJoinDecision(accepted, now)).toBe('accepted')
+    const expired = cfg({ together_state: 'pending', together_requester: 'A', together_expires_at: iso('2026-12-05', 23) })
+    expect(resolveJoinDecision(expired, now)).toBe('pending')
   })
 })

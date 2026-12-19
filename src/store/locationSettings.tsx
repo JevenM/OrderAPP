@@ -57,9 +57,14 @@ export function LocationSettingsProvider({ children }: { children: ReactNode }) 
   useRealtime(
     'pair-location-visibility',
     [{ table: 'couple_location_visibility', on: () => reload() }],
-    // 同在邀请靠这张表驱动 B 的红心跳动；realtime 被网络拦截时 10s 兜底，
-    // 用 cool(120s) 会让 B 等两分钟才看到邀请，体验不可接受。
-    { enabled: Boolean(pair), pair, pollMs: POLL.hot, onPoll: reload }
+    // 同在会话有活动时用 2s 兜底，realtime 偶发掉了也能很快看到对方点下的状态；
+    // 空闲时才退回 hot(10s)，避免长期高频轮询。
+    {
+      enabled: Boolean(pair),
+      pair,
+      pollMs: settings && settings.together_state !== 'idle' ? 2_000 : POLL.hot,
+      onPoll: reload,
+    }
   )
 
   const canViewTrack = canViewPartnerTrack(settings, memberId ?? '')

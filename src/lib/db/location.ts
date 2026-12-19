@@ -1,6 +1,6 @@
 import { supabase } from '../supabase'
 import { LOGIN_POINT_SAME_PLACE_METERS, type LoginLocationRow } from '../loginLocation'
-import type { PairLocationSettings } from '../locationVisibility'
+import { resolveJoinDecision, type PairLocationSettings } from '../locationVisibility'
 import { distanceMeters } from '../geo'
 import { couplePair, fail, isMissingTable, withTimeout } from './core'
 
@@ -82,6 +82,28 @@ export async function acceptTogetherRequest(userA: string, userB: string, ttlMs:
     together_state: 'accepted',
     together_expires_at: new Date(Date.now() + ttlMs).toISOString(),
   })
+}
+
+/**
+ * 点红心的统一入口：以数据库当前状态决定「发起」还是「接受」。
+ * 本地 settings 可能因推送延迟还是 idle，但库里已经是对方的 pending，
+ * 这时必须落 accepted，不能再写一次 pending 把 requester 覆盖成自己。
+ */
+export async function joinTogetherSession(
+  userA: string,
+  userB: string,
+  requester: string,
+  requestTtlMs: number,
+  sessionTtlMs: number
+): Promise<'pending' | 'accepted'> {
+  const current = await getPairLocationSettings(userA, userB)
+  const decision = resolveJoinDecision(current, Date.now())
+  if (decision === 'accepted') {
+    await acceptTogetherRequest(userA, userB, sessionTtlMs)
+  } else {
+    await setTogetherRequest(userA, userB, requester, requestTtlMs)
+  }
+  return decision
 }
 
 /** 任一方结束 / 会话过期：回到 idle，requester 与过期时间一起清空 */

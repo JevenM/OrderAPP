@@ -25,6 +25,16 @@ export type ChangelogEntry = {
 /** 最新的排在最前面 */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '2.6.5',
+    date: '2026-12-19',
+    title: '修复同在检测延迟与状态卡住',
+    items: [
+      { kind: 'fix', text: '点击红心后立刻乐观显示「已点」状态，不再等数据库往返和推送，避免误以为没点上而连点' },
+      { kind: 'fix', text: '写状态期间锁定按钮，后续点击按数据库真实阶段决策；连点不会再反复覆盖「接受」为「邀请」，导致一直停在等待态' },
+      { kind: 'improve', text: '写完同在状态立即回读配置表，会话期间轮询兜底从 10 秒加快到 2 秒；双方都点后能迅速进入距离展示' },
+    ],
+  },
+  {
     version: '2.6.4',
     date: '2026-12-18',
     title: '刮刮乐票面与刮擦真实感升级',
