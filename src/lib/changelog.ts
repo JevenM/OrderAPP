@@ -25,6 +25,14 @@ export type ChangelogEntry = {
 /** 最新的排在最前面 */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '2.6.6',
+    date: '2026-12-20',
+    title: '修复同在检测双方卡在等待定位',
+    items: [
+      { kind: 'fix', text: '同在位置表 RLS 以前只允许读自己的行，导致双方都已确认后仍拿不到对方坐标、距离一直显示不出来。新增迁移 0057：情侣对双方可读彼此位置，写入 / 删除仍只能操作自己的行（需执行迁移）' },
+    ],
+  },
+  {
     version: '2.6.5',
     date: '2026-12-19',
     title: '修复同在检测延迟与状态卡住',
