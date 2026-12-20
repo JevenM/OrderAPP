@@ -2153,20 +2153,19 @@ async function bumpTurnNotice(
   const target = recipient === ADMIN_MEMBER ? ME_KEY : recipient
   if (!target) return
   try {
-    const { data: existing } = await supabase
-      .from('feed_notifications')
-      .select('id')
-      .eq('recipient', target)
-      .eq('type', notice.type)
-      .is('read_at', null)
-      .order('created_at', { ascending: false })
-      .limit(1)
-      .maybeSingle()
-    if (existing) {
+    // 对方收件箱的 SELECT 被 RLS 挡住，改走 SECURITY DEFINER 的受控查重 RPC
+    const { data: existingId, error: lookupError } = await supabase.rpc('app_feed_notice_find', {
+      p_recipient: target,
+      p_type: notice.type,
+      p_post_id: null,
+      p_unread_only: true,
+    })
+    if (lookupError) throw lookupError
+    if (existingId) {
       await supabase
         .from('feed_notifications')
         .update({ ...notice, created_at: new Date().toISOString() })
-        .eq('id', existing.id)
+        .eq('id', existingId)
       return
     }
     await insertFeedNotices([target], { ...notice, post_id: null })
@@ -4109,14 +4108,14 @@ async function insertFeedNotices(
   if (!finalRecipients.length) return
   try {
     if (dedupeByPostId && notice.post_id) {
-      const { data: existing, error: lookupError } = await supabase
-        .from('feed_notifications')
-        .select('recipient')
-        .in('recipient', finalRecipients)
-        .eq('type', notice.type)
-        .eq('post_id', notice.post_id)
+      // 同理：跨收件箱查重走受控 RPC，不放开通知表的 SELECT 权限
+      const { data: existing, error: lookupError } = await supabase.rpc('app_feed_notice_recipients', {
+        p_recipients: finalRecipients,
+        p_type: notice.type,
+        p_post_id: notice.post_id,
+      })
       if (lookupError) throw lookupError
-      const existingRecipients = new Set((existing ?? []).map((row: { recipient: string }) => row.recipient))
+      const existingRecipients = new Set(existing ?? [])
       const missingRecipients = finalRecipients.filter((recipient) => !existingRecipients.has(recipient))
       if (!missingRecipients.length) return
       const { error } = await supabase

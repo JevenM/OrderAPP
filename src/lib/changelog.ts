@@ -25,6 +25,15 @@ export type ChangelogEntry = {
 /** 最新的排在最前面 */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '2.6.7',
+    date: '2026-12-20',
+    title: '权限审计与通知去重修复',
+    items: [
+      { kind: 'improve', text: '全仓审计 RLS：三餐、订单、帖子、位置轨迹、好友等同在/情侣数据已按情侣对放开读取，同在位置由 0057 补齐；通知收件箱保持只能读自己' },
+      { kind: 'fix', text: '接力画画 / 拼图轮次提醒与按动态去重通知的查重查询，过去被通知表 own-row RLS 挡住而重复插入；新增迁移 0058 的受控 RPC 查重，不开放对方收件箱读取（需执行迁移）' },
+    ],
+  },
+  {
     version: '2.6.6',
     date: '2026-12-20',
     title: '修复同在检测双方卡在等待定位',
