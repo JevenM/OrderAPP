@@ -25,6 +25,15 @@ export type ChangelogEntry = {
 /** 最新的排在最前面 */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '2.6.8',
+    date: '2026-12-21',
+    title: '修复定时任务清理同在会话失败',
+    items: [
+      { kind: 'fix', text: '定时任务的 clear_together_session 用 text 与 uuid 列直接比较，调用时报 42883；新增迁移 0059 把入参显式转为 uuid 后再比较（需执行迁移）' },
+      { kind: 'fix', text: '定时任务 RPC 兼容 PostgREST 的 204 空响应，返回 void 的清理 / 写入函数不再被误判为 JSON 解析失败' },
+    ],
+  },
+  {
     version: '2.6.7',
     date: '2026-12-20',
     title: '权限审计与通知去重修复',
