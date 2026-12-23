@@ -51,11 +51,22 @@ export interface LoveTree3DHandle {
 
 const CDN = 'https://cdn.jsdelivr.net/npm/three@0.160.0'
 let cached: Promise<ThreeModules> | null = null
+let gltfLoaderCached: Promise<any | null> | null = null
 
 /** 用变量形式的动态 import，绕过 Vite 的静态分析，交给浏览器 importmap 解析 */
 function loadModule(url: string): Promise<any> {
   const specifier = url
   return import(/* @vite-ignore */ specifier)
+}
+
+/** GLTFLoader 单独容错加载，失败只影响兔子模型，不让整棵 3D 树回退 */
+export function loadRabbitModel(): Promise<any | null> {
+  if (!gltfLoaderCached) {
+    gltfLoaderCached = loadModule(`${CDN}/examples/jsm/loaders/GLTFLoader.js`)
+      .then((m) => m.GLTFLoader)
+      .catch(() => null)
+  }
+  return gltfLoaderCached
 }
 
 export function loadThreeModules(): Promise<ThreeModules> {
@@ -93,47 +104,107 @@ const CROWN_SCALE = 2.1
 
 function makeBarkTexture(THREE: any): any {
   const canvas = document.createElement('canvas')
-  canvas.width = 256
-  canvas.height = 256
+  canvas.width = 512
+  canvas.height = 512
   const ctx = canvas.getContext('2d')
   if (ctx) {
-    ctx.fillStyle = '#6b4430'
-    ctx.fillRect(0, 0, 256, 256)
-    for (let i = 0; i < 220; i += 1) {
-      const x = Math.random() * 256
-      const w = 1 + Math.random() * 3.5
-      ctx.fillStyle = Math.random() > 0.45 ? 'rgba(40,22,14,0.35)' : 'rgba(196,152,112,0.28)'
-      ctx.fillRect(x, 0, w, 256)
+    const base = ctx.createLinearGradient(0, 0, 512, 0)
+    base.addColorStop(0, '#5d3c2b')
+    base.addColorStop(0.5, '#78513a')
+    base.addColorStop(1, '#5d3c2b')
+    ctx.fillStyle = base
+    ctx.fillRect(0, 0, 512, 512)
+    // 细密纵向木纤维
+    for (let i = 0; i < 520; i += 1) {
+      const x = Math.random() * 512
+      const w = 0.6 + Math.random() * 2.4
+      ctx.fillStyle = Math.random() > 0.48 ? 'rgba(38,22,14,0.32)' : 'rgba(198,158,118,0.24)'
+      ctx.fillRect(x, 0, w, 512)
     }
-    for (let i = 0; i < 90; i += 1) {
-      ctx.strokeStyle = 'rgba(35,18,12,0.4)'
-      ctx.lineWidth = 0.7 + Math.random() * 1.4
+    // 深浅交错的树皮纵裂沟壑，带亮边高光
+    for (let i = 0; i < 150; i += 1) {
+      const x = Math.random() * 512
+      const y = Math.random() * 512
+      const len = 40 + Math.random() * 140
+      ctx.strokeStyle = 'rgba(28,15,10,0.52)'
+      ctx.lineWidth = 1 + Math.random() * 2.6
       ctx.beginPath()
-      const x = Math.random() * 256
-      const y = Math.random() * 256
       ctx.moveTo(x, y)
-      ctx.bezierCurveTo(x + 6, y + 24, x - 6, y + 48, x + 2, y + 76)
+      ctx.bezierCurveTo(x + 7, y + len * 0.3, x - 8, y + len * 0.7, x + (Math.random() - 0.5) * 10, y + len)
       ctx.stroke()
+      ctx.strokeStyle = 'rgba(208,170,132,0.22)'
+      ctx.lineWidth = 0.8
+      ctx.beginPath()
+      ctx.moveTo(x + 2.5, y)
+      ctx.bezierCurveTo(x + 9.5, y + len * 0.3, x - 5.5, y + len * 0.7, x + 2.5, y + len)
+      ctx.stroke()
+    }
+    // 横向皮孔
+    for (let i = 0; i < 160; i += 1) {
+      ctx.fillStyle = 'rgba(42,24,16,0.35)'
+      ctx.beginPath()
+      ctx.ellipse(Math.random() * 512, Math.random() * 512, 2 + Math.random() * 5, 0.8 + Math.random() * 1.4, 0, 0, Math.PI * 2)
+      ctx.fill()
+    }
+    // 少量苔藓斑驳
+    for (let i = 0; i < 26; i += 1) {
+      ctx.fillStyle = 'rgba(96,132,78,0.16)'
+      ctx.beginPath()
+      ctx.ellipse(Math.random() * 512, Math.random() * 512, 6 + Math.random() * 16, 10 + Math.random() * 24, 0, 0, Math.PI * 2)
+      ctx.fill()
     }
   }
   const texture = new THREE.CanvasTexture(canvas)
   texture.wrapS = THREE.RepeatWrapping
   texture.wrapT = THREE.RepeatWrapping
   texture.repeat.set(1, 2)
+  texture.colorSpace = THREE.SRGBColorSpace
   return texture
 }
 
-/** 真实叶片：尖头、微弯的柳叶形，带中脉折角，比片状爱心更像树叶 */
+function makeGroundTexture(THREE: any): any {
+  const canvas = document.createElement('canvas')
+  canvas.width = 512
+  canvas.height = 512
+  const ctx = canvas.getContext('2d')
+  if (ctx) {
+    ctx.fillStyle = '#d6e3cf'
+    ctx.fillRect(0, 0, 512, 512)
+    const glow = ctx.createRadialGradient(256, 256, 24, 256, 256, 256)
+    glow.addColorStop(0, 'rgba(255,255,255,0.25)')
+    glow.addColorStop(1, 'rgba(60,88,62,0.34)')
+    ctx.fillStyle = glow
+    ctx.fillRect(0, 0, 512, 512)
+    for (let i = 0; i < 3600; i += 1) {
+      ctx.fillStyle = Math.random() > 0.5 ? 'rgba(78,124,74,0.2)' : 'rgba(236,248,224,0.16)'
+      ctx.fillRect(Math.random() * 512, Math.random() * 512, 1 + Math.random() * 2, 2 + Math.random() * 6)
+    }
+  }
+  const texture = new THREE.CanvasTexture(canvas)
+  texture.wrapS = THREE.RepeatWrapping
+  texture.wrapT = THREE.RepeatWrapping
+  texture.repeat.set(3, 3)
+  texture.colorSpace = THREE.SRGBColorSpace
+  return texture
+}
+
+/** 真实叶片：带叶柄、尖头、微卷的柳叶形，中脉折角与纵向拱起让每片叶有独立受光面 */
 function leafGeometry(THREE: any): any {
   const shape = new THREE.Shape()
-  shape.moveTo(0, -0.22)
-  shape.bezierCurveTo(0.16, -0.1, 0.18, 0.14, 0, 0.3)
-  shape.bezierCurveTo(-0.18, 0.14, -0.16, -0.1, 0, -0.22)
-  const geo = new THREE.ShapeGeometry(shape, 6)
+  shape.moveTo(0, -0.27)
+  shape.bezierCurveTo(0.035, -0.24, 0.04, -0.19, 0.055, -0.16)
+  shape.bezierCurveTo(0.19, -0.04, 0.2, 0.16, 0, 0.33)
+  shape.bezierCurveTo(-0.2, 0.16, -0.19, -0.04, -0.055, -0.16)
+  shape.bezierCurveTo(-0.04, -0.19, -0.035, -0.24, 0, -0.27)
+  const geo = new THREE.ShapeGeometry(shape, 10)
   const pos = geo.attributes.position
   for (let i = 0; i < pos.count; i += 1) {
-    // 沿中脉轻微折起，让叶片有立体受光面
-    pos.setZ(i, -Math.abs(pos.getX(i)) * 0.35)
+    const x = pos.getX(i)
+    const y = pos.getY(i)
+    // 沿中脉 V 形折起 + 叶尖轻微下垂，形成立体叶面
+    const fold = -Math.abs(x) * 0.52
+    const arch = Math.sin(((y + 0.27) / 0.6) * Math.PI) * 0.045
+    pos.setZ(i, fold + arch)
   }
   pos.needsUpdate = true
   geo.computeVertexNormals()
@@ -158,19 +229,80 @@ function heart3DGeometry(THREE: any): any {
   })
 }
 
+/** 立体 5 瓣小花：花瓣带弧度与卷边，中心微微拱起，比平面星形更有层次 */
 function flowerGeometry(THREE: any): any {
-  const shape = new THREE.Shape()
+  const positions: number[] = []
+  const indices: number[] = []
   const petals = 5
-  for (let i = 0; i < petals * 2; i += 1) {
-    const angle = (i / (petals * 2)) * Math.PI * 2
-    const r = i % 2 === 0 ? 0.16 : 0.065
-    const x = Math.cos(angle) * r
-    const y = Math.sin(angle) * r
-    if (i === 0) shape.moveTo(x, y)
-    else shape.lineTo(x, y)
+  const segments = 4
+  for (let p = 0; p < petals; p += 1) {
+    const angle = (p / petals) * Math.PI * 2
+    const dx = Math.cos(angle)
+    const dz = Math.sin(angle)
+    const px = -dz
+    const pz = dx
+    const start = positions.length / 3
+    for (let s = 0; s <= segments; s += 1) {
+      const t = s / segments
+      const r = 0.02 + t * 0.16
+      const w = 0.09 * Math.sin(Math.PI * (0.12 + t * 0.84))
+      const y = Math.sin(t * Math.PI * 0.85) * 0.055
+      positions.push(dx * r - px * w, y, dz * r - pz * w)
+      positions.push(dx * r + px * w, y, dz * r + pz * w)
+    }
+    for (let s = 0; s < segments; s += 1) {
+      const a = start + s * 2
+      indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2)
+    }
   }
-  shape.closePath()
-  return new THREE.ShapeGeometry(shape)
+  const geo = new THREE.BufferGeometry()
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+  geo.setIndex(indices)
+  geo.computeVertexNormals()
+  return geo
+}
+
+/** 沿曲线生成由粗到细、自然弯曲的枝干，替代拼接圆柱 */
+function taperedBranchGeometry(THREE: any, points: any[], rStart: number, rEnd: number, radial: number): any {
+  const curve = new THREE.CatmullRomCurve3(points)
+  const tubular = Math.max(6, points.length * 4)
+  const frames = curve.computeFrenetFrames(tubular, false)
+  const positions: number[] = []
+  const normals: number[] = []
+  const uvs: number[] = []
+  const indices: number[] = []
+  for (let i = 0; i <= tubular; i += 1) {
+    const t = i / tubular
+    const center = curve.getPointAt(t)
+    const N = frames.normals[i]
+    const B = frames.binormals[i]
+    const r = rStart + (rEnd - rStart) * Math.pow(t, 0.85)
+    // 树干基部略微隆起，模拟根盘
+    const flare = t < 0.12 ? 1 + (1 - t / 0.12) * 0.35 : 1
+    for (let j = 0; j <= radial; j += 1) {
+      const a = (j / radial) * Math.PI * 2
+      const nx = N.x * Math.cos(a) + B.x * Math.sin(a)
+      const ny = N.y * Math.cos(a) + B.y * Math.sin(a)
+      const nz = N.z * Math.cos(a) + B.z * Math.sin(a)
+      positions.push(center.x + nx * r * flare, center.y + ny * r * flare, center.z + nz * r * flare)
+      normals.push(nx, ny, nz)
+      uvs.push(j / radial, t * 2)
+    }
+  }
+  for (let i = 0; i < tubular; i += 1) {
+    for (let j = 0; j < radial; j += 1) {
+      const a = i * (radial + 1) + j
+      const b = a + radial + 1
+      indices.push(a, b, a + 1, b, b + 1, a + 1)
+    }
+  }
+  const geo = new THREE.BufferGeometry()
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3))
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2))
+  geo.setIndex(indices)
+  geo.computeVertexNormals()
+  return geo
 }
 
 interface InstanceBase {
@@ -286,55 +418,96 @@ export function createLoveTree3D(
   crownLight.position.set(0, CROWN_Y, 0)
   scene.add(crownLight)
 
+  const groundTexture = makeGroundTexture(THREE)
   const ground = new THREE.Mesh(
     new THREE.CircleGeometry(14, 48),
-    new THREE.MeshStandardMaterial({ color: 0x2d3a35, roughness: 0.95, metalness: 0 })
+    new THREE.MeshStandardMaterial({ map: groundTexture, color: 0x7d9b84, roughness: 0.95, metalness: 0 })
   )
   ground.rotation.x = -Math.PI / 2
   ground.receiveShadow = true
   scene.add(ground)
 
-  // 程序化分形树干与枝条：逐层变细、向上舒展，末端构成树冠骨架
+  // 程序化分形树干与枝条：弯曲渐细的枝干 + 根须，末端构成心形树冠骨架
   const barkTexture = makeBarkTexture(THREE)
   const barkMaterial = new THREE.MeshStandardMaterial({
     map: barkTexture,
     bumpMap: barkTexture,
-    bumpScale: 0.22,
-    roughness: 0.96,
+    bumpScale: 0.28,
+    roughness: 0.94,
     metalness: 0,
-    color: 0x9a6b4c,
+    color: 0xb98a68,
   })
   const treeGroup = new THREE.Group()
   scene.add(treeGroup)
-  const life = createLifeScenery(THREE)
+  const life = createLifeScenery(THREE, loadRabbitModel, `${(import.meta as any).env?.BASE_URL ?? '/'}models/rabbit.glb`)
   scene.add(life.group)
-  const up = new THREE.Vector3(0, 1, 0)
-  const branches: any[] = []
+  const canopyClusters: any[] = []
 
   function growBranch(start: any, dir: any, length: number, radius: number, depth: number): void {
-    const end = start.clone().addScaledVector(dir, length)
-    const geo = new THREE.CylinderGeometry(radius * 0.66, radius, length, depth === 0 ? 10 : 7, 1)
+    const side = new THREE.Vector3(-dir.z, 0, dir.x).normalize()
+    const bend = depth === 0 ? 0.12 : 0.16 + Math.random() * 0.14
+    const p1 = start.clone().addScaledVector(dir, length * 0.35).addScaledVector(side, bend * 0.5)
+    const p2 = start.clone().addScaledVector(dir, length * 0.72).addScaledVector(side, bend)
+    const end = start.clone().addScaledVector(dir, length).addScaledVector(side, bend * 1.25)
+    const rEnd = radius * 0.62
+    const geo = taperedBranchGeometry(THREE, [start, p1, p2, end], radius, rEnd, depth === 0 ? 12 : 7)
     const mesh = new THREE.Mesh(geo, barkMaterial)
-    mesh.position.copy(start).add(end).multiplyScalar(0.5)
-    mesh.quaternion.setFromUnitVectors(up, dir.clone().normalize())
     mesh.castShadow = true
     mesh.receiveShadow = true
     treeGroup.add(mesh)
-    branches.push(mesh)
+    if (depth >= 2) canopyClusters.push(end.clone())
     if (depth >= 3) return
-    const count = depth === 0 ? 3 : 2
+    const count = depth === 0 ? 3 : depth === 1 ? 3 : 2
     for (let i = 0; i < count; i += 1) {
-      const angle = (i / count) * Math.PI * 2 + depth * 0.95 + Math.random() * 0.5
-      const spread = depth === 0 ? 0.58 : 0.72
+      const angle = (i / count) * Math.PI * 2 + depth * 0.95 + Math.random() * 0.55
+      const spread = depth === 0 ? 0.62 : 0.78
       const nextDir = new THREE.Vector3(
-        dir.x * 0.4 + Math.cos(angle) * spread,
-        dir.y * 0.72 + 0.34 + Math.random() * 0.2,
-        dir.z * 0.4 + Math.sin(angle) * spread
+        dir.x * 0.42 + Math.cos(angle) * spread,
+        dir.y * 0.7 + 0.3 + Math.random() * 0.22,
+        dir.z * 0.42 + Math.sin(angle) * spread
       ).normalize()
-      growBranch(end, nextDir, length * (0.7 + Math.random() * 0.1), radius * 0.62, depth + 1)
+      growBranch(end, nextDir, length * (0.72 + Math.random() * 0.1), rEnd, depth + 1)
     }
   }
-  growBranch(new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 1, 0), 2.55, 0.38, 0)
+  growBranch(new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 1, 0), 2.35, 0.36, 0)
+
+  // 扎地根须：从根盘向四周舒展，消除树干插在地面上的生硬感
+  for (let i = 0; i < 6; i += 1) {
+    const angle = (i / 6) * Math.PI * 2 + Math.random() * 0.4
+    const reach = 0.85 + Math.random() * 0.55
+    const root = taperedBranchGeometry(
+      THREE,
+      [
+        new THREE.Vector3(0, 0.34, 0),
+        new THREE.Vector3(Math.cos(angle) * reach * 0.45, 0.16, Math.sin(angle) * reach * 0.45),
+        new THREE.Vector3(Math.cos(angle) * reach, 0.02, Math.sin(angle) * reach),
+      ],
+      0.14, 0.025, 6
+    )
+    const rootMesh = new THREE.Mesh(root, barkMaterial)
+    rootMesh.castShadow = true
+    rootMesh.receiveShadow = true
+    treeGroup.add(rootMesh)
+  }
+
+  /** 枝梢簇生采样：叶片聚成一团团自然的叶簇，整体仍收束在心形树冠轮廓内 */
+  function sampleCanopyPoint(): [number, number, number] {
+    const c = canopyClusters[Math.floor(Math.random() * canopyClusters.length)]
+    if (!c) return sampleHeartPoint()
+    const g = () => Math.random() + Math.random() + Math.random() - 1.5
+    let x = c.x + g() * 1.05
+    let y = c.y + g() * 0.85
+    let z = c.z + g() * 1.05
+    for (let i = 0; i < 8; i += 1) {
+      if (insideHeart(x / CROWN_SCALE, z / CROWN_SCALE, (y - CROWN_Y) / CROWN_SCALE)) {
+        return [x, y, z]
+      }
+      x *= 0.82
+      y = CROWN_Y + (y - CROWN_Y) * 0.82
+      z *= 0.82
+    }
+    return sampleHeartPoint()
+  }
 
   // 树叶 / 立体爱心 / 花朵：全部 InstancedMesh 批量渲染，满级 5200 + 180 + 720 实例
   const leafMaterial = new THREE.MeshStandardMaterial({
@@ -384,7 +557,7 @@ export function createLoveTree3D(
   const color = new THREE.Color()
 
   for (let i = 0; i < LEAVES_MAX; i += 1) {
-    const [x, y, z] = sampleHeartPoint()
+    const [x, y, z] = sampleCanopyPoint()
     const base: InstanceBase = {
       x, y, z,
       rx: (Math.random() - 0.5) * 1.1,
@@ -399,10 +572,11 @@ export function createLoveTree3D(
     dummy.scale.setScalar(base.scale)
     dummy.updateMatrix()
     leafMesh.setMatrixAt(i, dummy.matrix)
-    // 85% 绿叶、15% 粉樱叶，避免整棵树被红心糊满
-    const hex = Math.random() < 0.85
-      ? leafPalette[Math.floor(Math.random() * 6)]
-      : leafPalette[6 + Math.floor(Math.random() * 2)]
+    // 上冠粉樱更密、下冠深绿打底，形成自然的光照与花色层次
+    const pinkChance = y > CROWN_Y + 0.15 ? 0.24 : 0.06
+    const hex = Math.random() < pinkChance
+      ? leafPalette[6 + Math.floor(Math.random() * 2)]
+      : leafPalette[Math.floor(Math.random() * 6)]
     color.setHex(hex)
     leafMesh.setColorAt(i, color)
   }
@@ -410,7 +584,7 @@ export function createLoveTree3D(
   if (leafMesh.instanceColor) leafMesh.instanceColor.needsUpdate = true
 
   for (let i = 0; i < HEARTS_MAX; i += 1) {
-    const [x, y, z] = sampleHeartPoint()
+    const [x, y, z] = sampleCanopyPoint()
     const base: InstanceBase = {
       x: x * 1.06, y: y * 1.06, z: z * 1.06,
       rx: (Math.random() - 0.5) * 0.5,
@@ -432,7 +606,7 @@ export function createLoveTree3D(
   if (heartMesh.instanceColor) heartMesh.instanceColor.needsUpdate = true
 
   for (let i = 0; i < FLOWERS_MAX; i += 1) {
-    const [x, y, z] = sampleHeartPoint()
+    const [x, y, z] = sampleCanopyPoint()
     const base: InstanceBase = {
       x: x * 1.04, y: y * 1.04, z: z * 1.04,
       rx: (Math.random() - 0.5) * 0.6,
@@ -516,7 +690,7 @@ export function createLoveTree3D(
     weatherMat.color.set(preset.id === 'snow' ? 0xffffff : 0xbfdbfe)
     weatherMat.size = preset.id === 'snow' ? 0.14 : 0.07
     weatherMat.opacity = preset.id === 'snow' ? 0.9 : 0.55
-    ground.material.color.set(preset.id === 'sunny' ? 0x3f6b48 : 0x2d3a35)
+    ground.material.color.set(preset.id === 'sunny' ? 0xa9cfa4 : 0x75917c)
     lightning = 0
   }
 
@@ -642,6 +816,7 @@ export function createLoveTree3D(
         else obj.material?.dispose?.()
       })
       barkTexture.dispose()
+      groundTexture.dispose()
       life.dispose()
       renderer.dispose()
       renderer.domElement.remove()
