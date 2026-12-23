@@ -6,7 +6,7 @@ import { useUnread, useUnreadBellCount } from '../store/unread'
 import { EmptyState, SkeletonList } from './States'
 import Pager from './Pager'
 
-const ICON: Record<string, string> = { post: '📸', like: '❤️', comment: '💬', reply: '↩️', quiz: '💞', truth: '🎲', together: '💕', chat: '💌', board: '🎯', mines: '💣', wufu: '♟️', gomoku: '⚫', tank: '💥', watermelon: '🍉', dice: '🎲', love: '💌', 'love-unlocked': '💖', scratch: '🎫', countdown: '⏳', 'game-pass': '🎮', 'meal-report': '🍚', doodle: '🎨', puzzle: '🧩' }
+const ICON: Record<string, string> = { post: '📸', like: '❤️', comment: '💬', reply: '↩️', quiz: '💞', truth: '🎲', together: '💕', chat: '💌', board: '🎯', mines: '💣', wufu: '♟️', gomoku: '⚫', tank: '💥', watermelon: '🍉', dice: '🎲', love: '💌', 'love-unlocked': '💖', scratch: '🎫', countdown: '⏳', 'game-pass': '🎮', 'meal-report': '🍚', doodle: '🎨', puzzle: '🧩', order: '🍽️' }
 /** 全部消息视图：一次只取最新的 30 条（不查全表总数），在这 30 条内本地分页 */
 const FULL_SIZE = 30
 /** 全部消息视图每页显示条数（30 条最新消息 → 最多 3 页） */
@@ -124,6 +124,9 @@ export default function FeedNotifyPanel({ identity, onClose }: { identity: strin
     } else if (notice.type === 'meal-report') {
       // 三餐报告：直达互动页的报告模块；post_id 是去重业务键，不是动态 id，别当 post 跳饭圈
       navigate('/couple?module=mealReport&focus=1')
+    } else if (notice.type === 'order') {
+      // 情侣订单：直达「干饭 → 订单」接单 / 看进度
+      navigate('/dining?tab=orders')
     } else if (notice.type === 'comment' || notice.type === 'reply') {
       // 评论 / 回复：进入被评论的那条动态（FeedPage 会滚动定位并高亮）
       navigate(`/feed${notice.post_id ? `?post=${encodeURIComponent(notice.post_id)}` : ''}`)

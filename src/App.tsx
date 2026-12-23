@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
 import { HashRouter, Navigate, NavLink, Outlet, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { ToastProvider, useToast } from './components/Toast'
 import { ConfirmHost, useConfirm } from './components/Modal'
@@ -9,8 +9,7 @@ import ThemePicker from './components/ThemePicker'
 import { saveMemberAvatar } from './components/AvatarSheet'
 import { updateMember } from './lib/db'
 import { configured } from './lib/supabase'
-import { browserNotify, ding, requestNotifyPermission } from './lib/notify'
-import { useRealtime } from './lib/realtime'
+import { requestNotifyPermission } from './lib/notify'
 import { SessionProvider, useSession } from './store/session'
 import { SettingsProvider, useSettings } from './store/settings'
 import { ModuleFlagsProvider, useModuleFlags } from './store/moduleFlags'
@@ -106,67 +105,6 @@ function MealReportAutoPush() {
   return null
 }
 
-/**
- * 收到对方订单时立刻提醒：情侣一方下单，另一方不管停在哪张页都能收到消息。
- * 只认「当前绑定对象的 member_id」，别对情侣的订单不会触发提醒。
- */
-function IncomingOrderNotify() {
-  const { memberId } = useSession()
-  const { friends } = useFriends()
-  const toast = useToast()
-  const partnerIds = useMemo(
-    () => friends.map((f) => f.memberId).filter((id) => id !== '__admin__' && id !== memberId),
-    [friends, memberId]
-  )
-  const idsRef = useMemo(() => new Set(partnerIds), [partnerIds])
-  const pair = partitionPair(memberId, partnerIds)
-
-  useRealtime(
-    'order-arrive',
-    [
-      {
-        table: 'orders',
-        event: 'INSERT',
-        on: (payload) => {
-          const o = payload.new as { member_id?: string | null; note?: string } | null
-          if (!o?.member_id || !idsRef.has(o.member_id)) return
-          toast.show('💌 收到新订单：TA 点菜啦，去「点菜」看看吧')
-          browserNotify('💌 收到新订单', o.note || 'TA 点了菜，等你接单')
-          ding()
-        },
-      },
-      {
-        table: 'orders',
-        event: 'UPDATE',
-        on: (payload) => {
-          const o = payload.new as { member_id?: string | null; status?: string } | null
-          // 只处理「我自己下的单」的状态变化：他接单/开火/做好了，都推给下单的人
-          if (!o?.member_id || o.member_id !== memberId) return
-          const text =
-            o.status === 'accepted'
-              ? '👨‍🍳 他接单啦，正在准备'
-              : o.status === 'cooking'
-                ? '🔥 开始制作啦，马上就好'
-                : o.status === 'done'
-                  ? '✅ 做好啦，快去吃饭'
-                  : ''
-          if (!text) return
-          toast.show(text)
-          browserNotify('订单进度更新', text)
-        },
-      },
-    ],
-    { enabled: !!memberId && partnerIds.length > 0, pair }
-  )
-  return null
-}
-
-/** 只有一对绑定关系时才给 realtime 传 pair（多对时由 member_id 逐个比对） */
-function partitionPair(me: string | null, partnerIds: string[]): [string, string] | null {
-  if (!me || partnerIds.length !== 1) return null
-  return [me, partnerIds[0]]
-}
-
 function Shell() {
   const { entered, role, isAdmin } = useSession()
   const { isEnabled } = useModuleFlags()
@@ -186,7 +124,6 @@ function Shell() {
           <LocationSettingsProvider>
           <MealReportAutoPush />
           <LoginLocationCapture />
-          <IncomingOrderNotify />
           <ActivityTracker />
           <Routes>
             <Route element={<Layout />}>

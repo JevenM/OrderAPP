@@ -203,7 +203,7 @@ export default function OrderPage() {
       setCart({})
       setNote('')
       setHopeTime('')
-      toast.show(reviewed > 0 ? '下单成功，新菜已发给他审核啦 ❤️' : '下单成功，已经通知他啦 ❤️')
+      toast.show(reviewed > 0 ? '下单成功，新菜已发给他审核啦 ❤️' : '下单成功，已经通知 TA 接单啦 ❤️')
     } catch (e) {
       toast.show((e as Error).message, 'err')
     } finally {

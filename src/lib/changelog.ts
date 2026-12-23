@@ -25,6 +25,16 @@ export type ChangelogEntry = {
 /** 最新的排在最前面 */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '2.7.3',
+    date: '2026-12-23',
+    title: '情侣对互相接单闭环',
+    items: [
+      { kind: 'new', text: '订单接单/制作/完成从管理员扩展到情侣对：A 点的单推送给 B、B 点的单推送给 A，卡片上直接点「接单 / 开始制作 / 完成」即可推进' },
+      { kind: 'new', text: '下单与进度变更落进铃铛通知（离线也能补看、点击直达订单页），接单完成时自动同步对方这一餐的就餐记录' },
+      { kind: 'improve', text: '状态推进加乐观锁，避免两人同时操作造成跳步；配套数据库加固迁移 0060 限制只能按流程推进对方点的单' },
+    ],
+  },
+  {
     version: '2.7.2',
     date: '2026-12-23',
     title: '纯爱心树冠与兔子模型启用修复',

@@ -3426,6 +3426,24 @@ export async function createOrder(input: {
       .insert(input.items.map((it) => ({ ...it, order_id: orderId })))
     if (e2) fail(e2, '写入订单明细')
   }
+  // A 下单 → 推送给 B（对方负责接单/制作/完成）；通知失败不影响下单本身
+  if (input.member_id) {
+    try {
+      const partner = await resolvePartnerOf(input.member_id)
+      if (partner) {
+        const summary = input.items.map((i) => `${i.dish_name}×${i.qty}`).join('、') || input.note || '一份心意'
+        await notifyCoupleOrder({
+          orderId,
+          actorMemberId: input.member_id,
+          recipientMemberId: partner,
+          action: 'created',
+          summary: clip(summary, 40),
+        })
+      }
+    } catch (error) {
+      console.warn('写入新订单通知失败', error)
+    }
+  }
   return orderId
 }
 
@@ -3490,9 +3508,57 @@ export async function listOrdersPage(opts: {
   return { rows: list.map((o) => ({ ...o, items: byOrder.get(o.id) ?? [] })), total: count ?? list.length }
 }
 
-export async function setOrderStatus(id: string, status: OrderStatus): Promise<void> {
-  const { error } = await supabase.from('orders').update({ status, updated_at: new Date().toISOString() }).eq('id', id)
+/**
+ * 更新订单状态。情侣对接单时传 fromStatus 做乐观锁：只有订单仍停在旧状态才推进，
+ * 避免两人同时点或轮询刷新导致状态被覆盖 / 跳步。
+ */
+export async function setOrderStatus(id: string, status: OrderStatus, fromStatus?: OrderStatus): Promise<void> {
+  let query = supabase.from('orders').update({ status, updated_at: new Date().toISOString() }).eq('id', id)
+  if (fromStatus) query = query.eq('status', fromStatus)
+  const { data, error } = await query.select('id')
   if (error) fail(error, '更新订单状态')
+  if (fromStatus && (!data || data.length === 0)) {
+    throw new Error('订单状态已变化，已为你刷新，请再确认一次')
+  }
+}
+
+/** 找某成员已接受的情侣对另一方（订单在情侣之间流转的收件人） */
+async function resolvePartnerOf(memberId: string): Promise<string | null> {
+  const { data } = await supabase
+    .from('friendships')
+    .select('requester_id, addressee_id')
+    .eq('status', 'accepted')
+    .or(`requester_id.eq.${memberId},addressee_id.eq.${memberId}`)
+    .limit(1)
+  const row = (data ?? [])[0] as { requester_id: string; addressee_id: string } | undefined
+  return row ? (row.requester_id === memberId ? row.addressee_id : row.requester_id) : null
+}
+
+/** 情侣订单状态流转通知：A 点单推给 B，B 接单/制作/完成推给 A，均落铃铛以便离线也能看到 */
+export async function notifyCoupleOrder(input: {
+  orderId: string
+  actorMemberId: string
+  recipientMemberId: string
+  action: 'created' | 'accepted' | 'cooking' | 'done'
+  summary: string
+}): Promise<void> {
+  const { orderId, actorMemberId, recipientMemberId, action, summary } = input
+  if (!recipientMemberId || recipientMemberId === actorMemberId) return
+  const name = await resolveActorName(actorMemberId)
+  const copy: Record<typeof action, { title: string; body: string }> = {
+    created: { title: '💌 TA 点单啦，等你接单', body: `${name}点了 ${summary}，去「订单」接单制作吧` },
+    accepted: { title: '👨‍🍳 TA 接单啦', body: `${name}接下了「${summary}」，正在准备` },
+    cooking: { title: '🔥 开始制作啦', body: `${name}正在做「${summary}」，马上就好` },
+    done: { title: '✅ TA 做好啦', body: `${name}完成了「${summary}」，快去吃饭吧` },
+  }
+  const { title, body } = copy[action]
+  await insertFeedNotices([recipientMemberId], {
+    sender_name: name,
+    type: 'order',
+    post_id: orderId,
+    title,
+    body,
+  })
 }
 
 /**
@@ -4033,6 +4099,7 @@ export type FeedNoticeType =
   | 'meal-report'
   | 'doodle'
   | 'puzzle'
+  | 'order'
 
 export interface FeedNotificationRow {
   id: string

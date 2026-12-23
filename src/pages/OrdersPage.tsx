@@ -1,8 +1,17 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { deleteOrder, listDishes, listDishRatings, listOrders, saveDishRating, setOrderStatus, updateOrder } from '../lib/db'
+import { useCallback, useEffect, useState } from 'react'
+import {
+  autoMealFromOrder,
+  deleteOrder,
+  listDishes,
+  listDishRatings,
+  listOrders,
+  notifyCoupleOrder,
+  saveDishRating,
+  setOrderStatus,
+  updateOrder,
+} from '../lib/db'
 import Pager, { PAGE_SIZE } from '../components/Pager'
 import { StarRow } from '../components/couple/DishRating'
-import { browserNotify, ding } from '../lib/notify'
 import { timeCn } from '../lib/date'
 import { useRealtime } from '../lib/realtime'
 import { Modal, useConfirm, type ModalOrigin } from '../components/Modal'
@@ -60,51 +69,65 @@ function OrderStepper({ status }: { status: OrderStatus }) {
   )
 }
 
-/** 订单卡片：整卡可点开详情；编辑/删除只在详情弹窗里做，列表保持清爽 */
+/** 订单卡片：整卡可点开详情；对方点的单在卡片上直接给「接单 / 制作 / 完成」按钮 */
 function OrderCard({
   order,
   mine,
   partnerName,
   onDetail,
+  onAdvance,
+  advancing,
 }: {
   order: OrderWithItems
   mine: boolean
   partnerName: string
   onDetail: (o: OrderWithItems, e: React.MouseEvent<HTMLElement>) => void
+  onAdvance?: (o: OrderWithItems) => void
+  advancing?: boolean
 }) {
+  const action = !mine ? nextOrderAction(order.status) : null
   return (
-    <button
-      type="button"
-      className={`block w-full space-y-2.5 rounded-xl border p-3 text-left transition active:scale-[0.99] ${
+    <div
+      className={`block w-full space-y-2.5 rounded-xl border p-3 transition ${
         mine ? 'border-brand-100 bg-white' : 'border-rose-100 bg-white'
       }`}
-      onClick={(e) => onDetail(order, e)}
     >
-      <div className="flex items-start justify-between gap-2">
-        <span className="min-w-0 text-xs leading-relaxed text-slate-700">
-          {order.items.map((i) => `${i.emoji}${i.dish_name}×${i.qty}`).join('，') || order.note || '只留了言'}
-        </span>
-        <span className={`chip shrink-0 text-2xs ${ORDER_STATUS[order.status]?.cls ?? ''}`}>
-          {ORDER_STATUS[order.status]?.label ?? order.status}
-        </span>
-      </div>
-      <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-2xs text-slate-400">
-        <span className={`rounded px-1.5 py-0.5 ${mine ? 'bg-brand-50 text-brand-600' : 'bg-rose-50 text-rose-500'}`}>
-          {mine ? '我点的' : `${partnerName}点的`}
-        </span>
-        <span>{timeCn(order.created_at)}</span>
-        <span>·</span>
-        <span>{SLOT_LABEL[order.meal_slot] ?? order.meal_slot}</span>
-        {order.hope_time && <span>· 期望 {order.hope_time}</span>}
-      </div>
-      {order.note && (
-        <p className="mt-1.5 break-words rounded-lg bg-brand-50/70 px-2 py-1 text-2xs text-brand-700">💬 {order.note}</p>
+      <button type="button" className="block w-full space-y-2.5 text-left" onClick={(e) => onDetail(order, e)}>
+        <div className="flex items-start justify-between gap-2">
+          <span className="min-w-0 text-xs leading-relaxed text-slate-700">
+            {order.items.map((i) => `${i.emoji}${i.dish_name}×${i.qty}`).join('，') || order.note || '只留了言'}
+          </span>
+          <span className={`chip shrink-0 text-2xs ${ORDER_STATUS[order.status]?.cls ?? ''}`}>
+            {ORDER_STATUS[order.status]?.label ?? order.status}
+          </span>
+        </div>
+        <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-2xs text-slate-400">
+          <span className={`rounded px-1.5 py-0.5 ${mine ? 'bg-brand-50 text-brand-600' : 'bg-rose-50 text-rose-500'}`}>
+            {mine ? '我点的' : `${partnerName}点的`}
+          </span>
+          <span>{timeCn(order.created_at)}</span>
+          <span>·</span>
+          <span>{SLOT_LABEL[order.meal_slot] ?? order.meal_slot}</span>
+          {order.hope_time && <span>· 期望 {order.hope_time}</span>}
+        </div>
+        {order.note && (
+          <p className="mt-1.5 break-words rounded-lg bg-brand-50/70 px-2 py-1 text-2xs text-brand-700">💬 {order.note}</p>
+        )}
+        <div className="rounded-lg bg-slate-50 px-2 py-2">
+          <OrderStepper status={order.status} />
+        </div>
+      </button>
+      {action && onAdvance && (
+        <button
+          type="button"
+          className="btn-primary btn-sm w-full"
+          disabled={advancing}
+          onClick={() => onAdvance(order)}
+        >
+          {advancing ? '更新中…' : action}
+        </button>
       )}
-      <div className="rounded-lg bg-slate-50 px-2 py-2">
-        <OrderStepper status={order.status} />
-      </div>
-      {/* <div className="border-t border-slate-100 pt-2 text-center text-2xs text-brand-500">点开管理 · 详情 / 编辑 / 删除</div> */}
-    </button>
+    </div>
   )
 }
 
@@ -122,9 +145,6 @@ export default function OrdersPage() {
   const [incomingPage, setIncomingPage] = useState(0)
   const [myPage, setMyPage] = useState(0)
   const [updatingId, setUpdatingId] = useState<string | null>(null)
-  /** 最近一次看到的订单状态：用来判断「他接单了 / 做好了」，避免每次拉取都重复提示 */
-  const seenStatus = useRef<Map<string, OrderStatus>>(new Map())
-
   /* 详情弹窗 */
   const [detailOrder, setDetailOrder] = useState<OrderWithItems | null>(null)
   /** 与 detailOrder 分开：关闭时先收起面板（保留内容播放缩回动画），内容不被立刻清空 */
@@ -155,24 +175,12 @@ export default function OrdersPage() {
   const loadRecent = useCallback(async () => {
     try {
       const list = (await listOrders(20, memberId)).filter((o) => o.items.length > 0 || o.note)
-      // 状态变了就提示一次：他接单 / 开火 / 做好了，下单的人第一时间知道
-      for (const o of list) {
-        const before = seenStatus.current.get(o.id)
-        if (before && before !== o.status) {
-          const label = ORDER_STATUS[o.status]?.label ?? o.status
-          toast.show(`订单更新：${label}`)
-          if (o.status === 'done') {
-            browserNotify('✅ 开饭啦', '他做好啦，快去吃饭')
-            ding()
-          }
-        }
-        seenStatus.current.set(o.id, o.status)
-      }
+      // 进度提示统一走铃铛落库通知（notifyCoupleOrder），由 unread 监听一次弹出，避免重复
       setRecent(list)
     } catch {
       // ignore
     }
-  }, [memberId, toast])
+  }, [memberId])
 
   const loadIncoming = useCallback(async () => {
     if (!partnerId) {
@@ -214,8 +222,10 @@ export default function OrdersPage() {
     }
   )
 
-  /** 推进订单状态：接单 → 制作中 → 完成（乐观更新，失败回滚） */
+  /** 推进对方点的单：接单 → 制作中 → 完成（乐观锁 + 失败回滚 + 推送 + 完成同步就餐） */
   const advance = async (order: OrderWithItems) => {
+    // 只能推进「对方点的单」，且必须是从当前状态按流程前进一步
+    if (order.member_id === memberId || !partnerId) return
     const next = nextOrderStatus(order.status)
     if (!next || updatingId) return
     setUpdatingId(order.id)
@@ -223,8 +233,24 @@ export default function OrdersPage() {
     setIncoming((list) => list.map(patch))
     setDetailOrder((d) => (d && d.id === order.id ? { ...d, status: next } : d))
     try {
-      await setOrderStatus(order.id, next)
+      // 乐观锁：仅当数据库里仍是旧状态才推进，避免两人同时点或轮询刷新造成跳步
+      await setOrderStatus(order.id, next, order.status)
       toast.show(next === 'done' ? '这一单完成啦，记得喊 TA 吃饭 ❤️' : `已更新为「${ORDER_FLOW_LABEL[next]}」`)
+      // 完成后把这一餐同步成下单人的就餐记录（断签/爱心树打卡都依赖它）
+      if (next === 'done') {
+        void autoMealFromOrder({ ...order, status: 'done' }).catch(() => {
+          /* 同步就餐失败不影响订单已完成 */
+        })
+      }
+      // 把接单 / 开火 / 做好推给下单人，落铃铛以便离线也能看到
+      const summary = order.items.map((i) => `${i.dish_name}×${i.qty}`).join('、') || order.note || '一份心意'
+      void notifyCoupleOrder({
+        orderId: order.id,
+        actorMemberId: memberId!,
+        recipientMemberId: order.member_id!,
+        action: next as 'accepted' | 'cooking' | 'done',
+        summary: summary.length > 40 ? `${summary.slice(0, 40)}…` : summary,
+      })
       void loadIncoming()
       void loadRecent()
     } catch (e) {
@@ -407,6 +433,8 @@ export default function OrdersPage() {
                 mine={o.member_id === memberId}
                 partnerName={partnerName}
                 onDetail={openDetail}
+                onAdvance={(target) => void advance(target)}
+                advancing={updatingId === o.id}
               />
             ))}
             <Pager page={safeIncomingPage} total={incoming.length} onChange={setIncomingPage} totalLabel={`共 ${incoming.length} 单`} />
