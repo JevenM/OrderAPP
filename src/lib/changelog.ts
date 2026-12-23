@@ -25,6 +25,16 @@ export type ChangelogEntry = {
 /** 最新的排在最前面 */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '2.6.9',
+    date: '2026-12-23',
+    title: '3D 梦幻爱心树',
+    items: [
+      // { kind: 'fix', text: '位置轨迹过去只在真实登录那一刻采点，而 60 分钟只是闲置超时，常驻使用不会重登，导致很多天没有位置。现在按本地自然日采点，跨天和回到前台自动补采，定位失败会限次重试' },
+      { kind: 'new', text: '爱心树升级为 Three.js 3D 场景：程序化分形树干与枝条、树皮纹理、InstancedMesh 批量渲染 5600 片心形叶与 720 朵花、叶片随风摇曳、UnrealBloomPass 粉色辉光、OrbitControls 触屏旋转，加载即自动播放' },
+      { kind: 'new', text: '3D 爱心树支持夜空 / 晴天 / 雨天 / 雪天 / 风暴五种渐变天气背景与对应粒子；CDN 加载失败时自动回退到原插画版' },
+    ],
+  },
+  {
     version: '2.6.8',
     date: '2026-12-21',
     title: '修复定时任务清理同在会话失败',

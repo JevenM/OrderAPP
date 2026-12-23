@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  buildDailyEventKey,
   buildEventKey,
   isValidCoordinate,
   localDateOf,
@@ -44,6 +45,8 @@ describe('登录位置采集', () => {
   it('每次登录生成不同 event_key', () => {
     expect(buildEventKey('B', 'uuid-1')).toBe('B:uuid-1')
     expect(buildEventKey('B', 'uuid-1')).not.toBe(buildEventKey('B', 'uuid-2'))
+    expect(buildDailyEventKey('B', '2026-12-23')).toBe('B:day:2026-12-23')
+    expect(buildDailyEventKey('B', '2026-12-23')).not.toBe(buildDailyEventKey('B', '2026-12-24'))
   })
 
   it('轨迹按落库时间排序并丢弃无效坐标', () => {

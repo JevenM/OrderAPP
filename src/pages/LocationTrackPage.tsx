@@ -176,7 +176,7 @@ export default function LocationTrackPage({ embedded = false, partnerName }: Pro
           </span>
         </div>
         <p className="text-xs leading-relaxed text-slate-500">
-          每个点是 {name} 的一次登录位置，按时间连成轨迹；同一天在同一个地方（500 米内）只记一个点。
+          每个点是 {name} 当天打开应用时的位置，按天连成轨迹；同一天在同一个地方（500 米内）只记一个点。
         </p>
         <div className="flex gap-1.5">
           {rangeTabs.map((tab) => (
@@ -258,8 +258,8 @@ export default function LocationTrackPage({ embedded = false, partnerName }: Pro
           <EmptyState
             compact
             icon="🗺️"
-            title={range === 'today' ? `${name} 今天还没有登录位置` : '这一天没有登录位置'}
-            hint="TA 今天还没有登录过，或登录时没有允许定位。"
+            title={range === 'today' ? `${name} 今天还没有位置` : '这一天没有位置'}
+            hint="TA 当天还没有打开过应用，或定位没有授权。"
           />
         ) : (
           <VirtualList

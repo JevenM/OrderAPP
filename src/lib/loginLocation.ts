@@ -75,6 +75,11 @@ export function buildEventKey(memberId: string, uuid: string): string {
   return `${memberId}:${uuid}`
 }
 
+/** 每天一个唯一键：登录态常驻不重登时，跨天也能在轨迹页留下当天的位置点 */
+export function buildDailyEventKey(memberId: string, localDate: string): string {
+  return `${memberId}:day:${localDate}`
+}
+
 /** 本地日期，不能用 toISOString().slice(0,10)：UTC+8 跨天会归错日 */
 export function localDateOf(timestampMs: number): string {
   return toDayStr(new Date(timestampMs))
