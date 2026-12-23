@@ -261,7 +261,7 @@ function buildProceduralRabbit(THREE: any, track: (obj: any) => any) {
 export function createLifeScenery(
   THREE: any,
   loadRabbitModel?: () => Promise<any | null>,
-  rabbitUrl?: string
+  rabbitUrls: string[] = []
 ): LifeScenery {
   const group = new THREE.Group()
   const disposables: any[] = []
@@ -411,14 +411,42 @@ export function createLifeScenery(
   let glbBaseScale = 1
   let disposed = false
 
-  if (loadRabbitModel && rabbitUrl) {
+  const loadGlbAt = (loader: any, url: string): Promise<any> =>
+    new Promise((resolve, reject) => {
+      let settled = false
+      const timer = window.setTimeout(() => {
+        if (!settled) {
+          settled = true
+          reject(new Error(`加载超时: ${url}`))
+        }
+      }, 25000)
+      loader.load(
+        url,
+        (gltf: any) => {
+          if (settled) return
+          settled = true
+          window.clearTimeout(timer)
+          resolve(gltf)
+        },
+        undefined,
+        (error: unknown) => {
+          if (settled) return
+          settled = true
+          window.clearTimeout(timer)
+          reject(error)
+        }
+      )
+    })
+
+  if (loadRabbitModel && rabbitUrls.length > 0) {
     loadRabbitModel()
-      .then((GLTFLoader) => {
+      .then(async (GLTFLoader) => {
         if (disposed || !GLTFLoader) return
         const loader = new GLTFLoader()
-        loader.load(
-          rabbitUrl,
-          (gltf: any) => {
+        for (const url of rabbitUrls) {
+          if (disposed) return
+          try {
+            const gltf = await loadGlbAt(loader, url)
             if (disposed) return
             const model = gltf.scene
             const box = new THREE.Box3().setFromObject(model)
@@ -443,15 +471,18 @@ export function createLifeScenery(
             bodyRef = null
             headRef = null
             earsRef = []
-          },
-          undefined,
-          () => {
-            // 加载失败时保留程序化兔子，不影响场景
+            group.userData.rabbitModel = 'glb'
+            console.info('[爱心树] 可爱兔子 GLB 模型已启用', url)
+            return
+          } catch (error) {
+            console.warn('[爱心树] 兔子 GLB 加载失败，尝试下一个路径', url, error)
           }
-        )
+        }
+        group.userData.rabbitModel = 'procedural'
       })
-      .catch(() => {
-        // GLTFLoader 不可用时保留程序化兔子
+      .catch((error: unknown) => {
+        console.warn('[爱心树] 兔子 GLTFLoader 不可用，使用程序化兔子', error)
+        group.userData.rabbitModel = 'procedural'
       })
   }
 

@@ -1,6 +1,7 @@
 /**
- * 3D 爱心树：Three.js 通过 CDN 动态加载，含程序化分形树干、InstancedMesh 树叶/立体爱心/花朵、
+ * 3D 爱心树：Three.js 通过 CDN 动态加载，含程序化分形树干、InstancedMesh 立体爱心树冠、
  * UnrealBloomPass 粉光辉光、OrbitControls 触屏旋转、多天气背景，以及树下花草、蝴蝶与小兔子。
+ * 树冠只保留立体爱心，随打卡进度（累计浇水 / 连续天数）改变大小与繁茂度。
  * 加载失败时上层组件会回退到原本的 SVG 树，不影响任何功能。
  */
 import { createLifeScenery } from './loveTree3dLife'
@@ -64,7 +65,10 @@ export function loadRabbitModel(): Promise<any | null> {
   if (!gltfLoaderCached) {
     gltfLoaderCached = loadModule(`${CDN}/examples/jsm/loaders/GLTFLoader.js`)
       .then((m) => m.GLTFLoader)
-      .catch(() => null)
+      .catch((error: unknown) => {
+        console.warn('[爱心树] 兔子 GLTFLoader 加载失败，将使用程序化兔子', error)
+        return null
+      })
   }
   return gltfLoaderCached
 }
@@ -94,9 +98,7 @@ function insideHeart(x: number, y: number, z: number): boolean {
   return a * a * a - x * x * z * z * z - 0.1125 * y * y * z * z * z <= 0
 }
 
-const LEAVES_MAX = 5200
-const HEARTS_MAX = 180
-const FLOWERS_MAX = 720
+const HEARTS_MAX = 2600
 const SPARKLES_MAX = 220
 const WEATHER_PARTICLES = 460
 const CROWN_Y = 3.9
@@ -188,30 +190,7 @@ function makeGroundTexture(THREE: any): any {
   return texture
 }
 
-/** 真实叶片：带叶柄、尖头、微卷的柳叶形，中脉折角与纵向拱起让每片叶有独立受光面 */
-function leafGeometry(THREE: any): any {
-  const shape = new THREE.Shape()
-  shape.moveTo(0, -0.27)
-  shape.bezierCurveTo(0.035, -0.24, 0.04, -0.19, 0.055, -0.16)
-  shape.bezierCurveTo(0.19, -0.04, 0.2, 0.16, 0, 0.33)
-  shape.bezierCurveTo(-0.2, 0.16, -0.19, -0.04, -0.055, -0.16)
-  shape.bezierCurveTo(-0.04, -0.19, -0.035, -0.24, 0, -0.27)
-  const geo = new THREE.ShapeGeometry(shape, 10)
-  const pos = geo.attributes.position
-  for (let i = 0; i < pos.count; i += 1) {
-    const x = pos.getX(i)
-    const y = pos.getY(i)
-    // 沿中脉 V 形折起 + 叶尖轻微下垂，形成立体叶面
-    const fold = -Math.abs(x) * 0.52
-    const arch = Math.sin(((y + 0.27) / 0.6) * Math.PI) * 0.045
-    pos.setZ(i, fold + arch)
-  }
-  pos.needsUpdate = true
-  geo.computeVertexNormals()
-  return geo
-}
-
-/** 立体爱心：带厚度与倒角，作为树冠上稀疏点缀的爱心挂饰 */
+/** 立体爱心：带厚度与倒角，作为树冠唯一的构成元素 */
 function heart3DGeometry(THREE: any): any {
   const shape = new THREE.Shape()
   shape.moveTo(0, -0.28)
@@ -224,42 +203,9 @@ function heart3DGeometry(THREE: any): any {
     bevelEnabled: true,
     bevelThickness: 0.06,
     bevelSize: 0.05,
-    bevelSegments: 2,
-    curveSegments: 8,
+    bevelSegments: 1,
+    curveSegments: 6,
   })
-}
-
-/** 立体 5 瓣小花：花瓣带弧度与卷边，中心微微拱起，比平面星形更有层次 */
-function flowerGeometry(THREE: any): any {
-  const positions: number[] = []
-  const indices: number[] = []
-  const petals = 5
-  const segments = 4
-  for (let p = 0; p < petals; p += 1) {
-    const angle = (p / petals) * Math.PI * 2
-    const dx = Math.cos(angle)
-    const dz = Math.sin(angle)
-    const px = -dz
-    const pz = dx
-    const start = positions.length / 3
-    for (let s = 0; s <= segments; s += 1) {
-      const t = s / segments
-      const r = 0.02 + t * 0.16
-      const w = 0.09 * Math.sin(Math.PI * (0.12 + t * 0.84))
-      const y = Math.sin(t * Math.PI * 0.85) * 0.055
-      positions.push(dx * r - px * w, y, dz * r - pz * w)
-      positions.push(dx * r + px * w, y, dz * r + pz * w)
-    }
-    for (let s = 0; s < segments; s += 1) {
-      const a = start + s * 2
-      indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2)
-    }
-  }
-  const geo = new THREE.BufferGeometry()
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
-  geo.setIndex(indices)
-  geo.computeVertexNormals()
-  return geo
 }
 
 /** 沿曲线生成由粗到细、自然弯曲的枝干，替代拼接圆柱 */
@@ -439,7 +385,10 @@ export function createLoveTree3D(
   })
   const treeGroup = new THREE.Group()
   scene.add(treeGroup)
-  const life = createLifeScenery(THREE, loadRabbitModel, `${(import.meta as any).env?.BASE_URL ?? '/'}models/rabbit.glb`)
+  const life = createLifeScenery(THREE, loadRabbitModel, [
+    `${import.meta.env.BASE_URL}models/rabbit.glb`,
+    './models/rabbit.glb',
+  ])
   scene.add(life.group)
   const canopyClusters: any[] = []
 
@@ -509,88 +458,34 @@ export function createLoveTree3D(
     return sampleHeartPoint()
   }
 
-  // 树叶 / 立体爱心 / 花朵：全部 InstancedMesh 批量渲染，满级 5200 + 180 + 720 实例
-  const leafMaterial = new THREE.MeshStandardMaterial({
-    color: 0xffffff,
-    emissive: 0x3f7d5a,
-    emissiveIntensity: 0.18,
-    roughness: 0.68,
-    metalness: 0,
-    side: THREE.DoubleSide,
-  })
-  const leafMesh = new THREE.InstancedMesh(leafGeometry(THREE), leafMaterial, LEAVES_MAX)
-  leafMesh.castShadow = true
-  leafMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
-  treeGroup.add(leafMesh)
-
-  // 立体爱心稀疏点缀：带厚度的倒角心形，在绿叶与花之间散发柔和粉光
+  // 树冠全部由带倒角的立体爱心构成，InstancedMesh 批量渲染，满级 2600 枚
   const heartMaterial = new THREE.MeshStandardMaterial({
     color: 0xffffff,
     emissive: 0xff4d8d,
-    emissiveIntensity: 0.75,
-    roughness: 0.32,
-    metalness: 0.08,
+    emissiveIntensity: 0.5,
+    roughness: 0.34,
+    metalness: 0.06,
   })
   const heartMesh = new THREE.InstancedMesh(heart3DGeometry(THREE), heartMaterial, HEARTS_MAX)
   heartMesh.castShadow = true
   heartMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
   treeGroup.add(heartMesh)
 
-  const flowerMaterial = new THREE.MeshStandardMaterial({
-    color: 0xffffff,
-    emissive: 0xffd1e8,
-    emissiveIntensity: 0.45,
-    roughness: 0.45,
-    side: THREE.DoubleSide,
-  })
-  const flowerMesh = new THREE.InstancedMesh(flowerGeometry(THREE), flowerMaterial, FLOWERS_MAX)
-  flowerMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
-  treeGroup.add(flowerMesh)
-
-  // 参考蚂蚁森林山桃 / 紫薇树皮肤：以自然绿叶打底，点缀少量粉樱与立体爱心，而非整树密集红心
-  const leafPalette = [0x4ade80, 0x34d399, 0x6ee7b7, 0x22c55e, 0x86efac, 0xa7f3d0, 0xf9a8d4, 0xfbcfe8]
-  const heartPalette = [0xff5c95, 0xff85ad, 0xf43f72, 0xffb3c9, 0xffd1e0]
-  const leafBases: InstanceBase[] = []
+  // 按高度分层配色：上冠浅粉 / 桃粉，下冠玫红 / 深粉，让纯爱心树冠有光影与深浅层次
+  const upperHeartPalette = [0xffb3c9, 0xffd1e0, 0xffe0ec, 0xff9ec1, 0xffc2d6]
+  const lowerHeartPalette = [0xff5c95, 0xf43f72, 0xff7aa8, 0xe11d5b, 0xff8fb3]
   const heartBases: InstanceBase[] = []
-  const flowerBases: InstanceBase[] = []
   const dummy = new THREE.Object3D()
   const color = new THREE.Color()
-
-  for (let i = 0; i < LEAVES_MAX; i += 1) {
-    const [x, y, z] = sampleCanopyPoint()
-    const base: InstanceBase = {
-      x, y, z,
-      rx: (Math.random() - 0.5) * 1.1,
-      ry: Math.random() * Math.PI * 2,
-      rz: (Math.random() - 0.5) * 1.2,
-      scale: 0.85 + Math.random() * 0.75,
-      phase: Math.random() * Math.PI * 2,
-    }
-    leafBases.push(base)
-    dummy.position.set(x, y, z)
-    dummy.rotation.set(base.rx, base.ry, base.rz)
-    dummy.scale.setScalar(base.scale)
-    dummy.updateMatrix()
-    leafMesh.setMatrixAt(i, dummy.matrix)
-    // 上冠粉樱更密、下冠深绿打底，形成自然的光照与花色层次
-    const pinkChance = y > CROWN_Y + 0.15 ? 0.24 : 0.06
-    const hex = Math.random() < pinkChance
-      ? leafPalette[6 + Math.floor(Math.random() * 2)]
-      : leafPalette[Math.floor(Math.random() * 6)]
-    color.setHex(hex)
-    leafMesh.setColorAt(i, color)
-  }
-  leafMesh.instanceMatrix.needsUpdate = true
-  if (leafMesh.instanceColor) leafMesh.instanceColor.needsUpdate = true
 
   for (let i = 0; i < HEARTS_MAX; i += 1) {
     const [x, y, z] = sampleCanopyPoint()
     const base: InstanceBase = {
       x: x * 1.06, y: y * 1.06, z: z * 1.06,
-      rx: (Math.random() - 0.5) * 0.5,
-      ry: (Math.random() - 0.5) * 0.9,
-      rz: (Math.random() - 0.5) * 0.6,
-      scale: 0.55 + Math.random() * 0.45,
+      rx: (Math.random() - 0.5) * 0.7,
+      ry: (Math.random() - 0.5) * 1.4,
+      rz: (Math.random() - 0.5) * 0.75,
+      scale: 0.5 + Math.random() * 0.55,
       phase: Math.random() * Math.PI * 2,
     }
     heartBases.push(base)
@@ -599,34 +494,12 @@ export function createLoveTree3D(
     dummy.scale.setScalar(base.scale)
     dummy.updateMatrix()
     heartMesh.setMatrixAt(i, dummy.matrix)
-    color.setHex(heartPalette[Math.floor(Math.random() * heartPalette.length)])
+    const palette = y > CROWN_Y + 0.2 ? upperHeartPalette : lowerHeartPalette
+    color.setHex(palette[Math.floor(Math.random() * palette.length)])
     heartMesh.setColorAt(i, color)
   }
   heartMesh.instanceMatrix.needsUpdate = true
   if (heartMesh.instanceColor) heartMesh.instanceColor.needsUpdate = true
-
-  for (let i = 0; i < FLOWERS_MAX; i += 1) {
-    const [x, y, z] = sampleCanopyPoint()
-    const base: InstanceBase = {
-      x: x * 1.04, y: y * 1.04, z: z * 1.04,
-      rx: (Math.random() - 0.5) * 0.6,
-      ry: Math.random() * Math.PI * 2,
-      rz: 0,
-      scale: 0.55 + Math.random() * 0.55,
-      phase: Math.random() * Math.PI * 2,
-    }
-    flowerBases.push(base)
-    dummy.position.set(base.x, base.y, base.z)
-    dummy.rotation.set(base.rx, base.ry, base.rz)
-    dummy.scale.setScalar(base.scale)
-    dummy.updateMatrix()
-    flowerMesh.setMatrixAt(i, dummy.matrix)
-    const flowerPalette = [0xfff5fa, 0xffd1e0, 0xffe4a3, 0xfbcfe8, 0xffffff]
-    color.setHex(flowerPalette[Math.floor(Math.random() * flowerPalette.length)])
-    flowerMesh.setColorAt(i, color)
-  }
-  flowerMesh.instanceMatrix.needsUpdate = true
-  if (flowerMesh.instanceColor) flowerMesh.instanceColor.needsUpdate = true
 
   // 星点 / 萤火：加色混合，给树冠撒一层梦幻粉光
   const sparklePositions = new Float32Array(SPARKLES_MAX * 3)
@@ -674,7 +547,15 @@ export function createLoveTree3D(
   composer.addPass(bloom)
 
   let currentWeather: WeatherId = 'night'
+  let currentGrowth: TreeGrowth = growth
   let lightning = 0
+
+  /** 天气与生长共同决定星点 / 天气粒子显隐，每次都从两者重算，避免累积 AND 把状态卡死 */
+  function applyVisibility(): void {
+    const preset = WEATHER_PRESETS.find((p) => p.id === currentWeather) ?? WEATHER_PRESETS[0]
+    sparkles.visible = !currentGrowth.seed && (preset.stars || preset.id === 'snow') && currentGrowth.canopy > 0.2
+    weatherPoints.visible = !currentGrowth.seed && (preset.id === 'rain' || preset.id === 'snow' || preset.id === 'storm')
+  }
 
   function setWeather(id: WeatherId): void {
     const preset = WEATHER_PRESETS.find((p) => p.id === id) ?? WEATHER_PRESETS[0]
@@ -685,29 +566,26 @@ export function createLoveTree3D(
     sun.color.set(preset.sun)
     sun.intensity = preset.sunIntensity
     bloom.strength = preset.bloom
-    sparkles.visible = preset.stars || preset.id === 'snow'
-    weatherPoints.visible = preset.id === 'rain' || preset.id === 'snow' || preset.id === 'storm'
     weatherMat.color.set(preset.id === 'snow' ? 0xffffff : 0xbfdbfe)
     weatherMat.size = preset.id === 'snow' ? 0.14 : 0.07
     weatherMat.opacity = preset.id === 'snow' ? 0.9 : 0.55
     ground.material.color.set(preset.id === 'sunny' ? 0xa9cfa4 : 0x75917c)
     lightning = 0
+    applyVisibility()
   }
 
   function setGrowth(g: TreeGrowth): void {
+    currentGrowth = g
     treeGroup.visible = !g.seed
     life.group.visible = !g.seed
-    weatherPoints.visible = weatherPoints.visible && !g.seed
     const scale = 0.55 + g.size * 0.62
     treeGroup.scale.setScalar(scale)
-    const leafRatio = g.dormant ? 0.35 : 0.12 + g.canopy * 0.88
-    leafMesh.count = Math.max(0, Math.min(LEAVES_MAX, Math.floor(LEAVES_MAX * leafRatio)))
-    heartMesh.count = Math.max(0, Math.min(HEARTS_MAX, Math.floor(HEARTS_MAX * (g.dormant ? 0.15 : g.canopy))))
-    flowerMesh.count = Math.max(0, Math.min(FLOWERS_MAX, Math.floor(FLOWERS_MAX * (g.dormant ? 0.1 : g.canopy))))
+    // 爱心数量随繁茂度变化，断签时明显稀疏但保留骨架，恢复打卡后重新长满
+    const heartRatio = g.dormant ? 0.08 + g.canopy * 0.35 : 0.08 + g.canopy * 0.92
+    heartMesh.count = Math.max(0, Math.min(HEARTS_MAX, Math.floor(HEARTS_MAX * heartRatio)))
     crownLight.intensity = (g.dormant ? 0.6 : 2.2) * (0.4 + g.canopy * 0.6)
-    leafMaterial.emissiveIntensity = g.dormant ? 0.06 : 0.18
-    heartMaterial.emissiveIntensity = g.dormant ? 0.15 : 0.75
-    sparkles.visible = sparkles.visible && g.canopy > 0.3
+    heartMaterial.emissiveIntensity = g.dormant ? 0.12 : 0.5
+    applyVisibility()
     if (!userInteracted) frameTree(g)
   }
 
@@ -731,24 +609,6 @@ export function createLoveTree3D(
     raf = window.requestAnimationFrame(animate)
     const t = clock.getElapsedTime()
 
-    for (let i = 0; i < leafMesh.count; i += 1) {
-      const b = leafBases[i]
-      dummy.position.set(
-        b.x + Math.sin(t * 1.15 + b.phase) * 0.055,
-        b.y + Math.cos(t * 0.85 + b.phase) * 0.032,
-        b.z + Math.sin(t * 0.95 + b.phase * 1.3) * 0.045
-      )
-      dummy.rotation.set(
-        b.rx + Math.sin(t + b.phase) * 0.12,
-        b.ry + Math.cos(t * 0.7 + b.phase) * 0.16,
-        b.rz + Math.sin(t * 1.2 + b.phase) * 0.1
-      )
-      dummy.scale.setScalar(b.scale)
-      dummy.updateMatrix()
-      leafMesh.setMatrixAt(i, dummy.matrix)
-    }
-    leafMesh.instanceMatrix.needsUpdate = true
-
     for (let i = 0; i < heartMesh.count; i += 1) {
       const b = heartBases[i]
       dummy.position.set(
@@ -762,20 +622,6 @@ export function createLoveTree3D(
       heartMesh.setMatrixAt(i, dummy.matrix)
     }
     heartMesh.instanceMatrix.needsUpdate = true
-
-    for (let i = 0; i < flowerMesh.count; i += 1) {
-      const b = flowerBases[i]
-      dummy.position.set(
-        b.x + Math.sin(t * 1.05 + b.phase) * 0.045,
-        b.y + Math.cos(t * 0.9 + b.phase) * 0.028,
-        b.z + Math.sin(t + b.phase * 1.2) * 0.04
-      )
-      dummy.rotation.set(b.rx, b.ry + t * 0.15, b.rz)
-      dummy.scale.setScalar(b.scale)
-      dummy.updateMatrix()
-      flowerMesh.setMatrixAt(i, dummy.matrix)
-    }
-    flowerMesh.instanceMatrix.needsUpdate = true
 
     if (weatherPoints.visible) {
       const arr = weatherGeo.attributes.position.array as Float32Array
