@@ -419,7 +419,7 @@ export function createLifeScenery(
           settled = true
           reject(new Error(`加载超时: ${url}`))
         }
-      }, 25000)
+      }, 45000)
       loader.load(
         url,
         (gltf: any) => {

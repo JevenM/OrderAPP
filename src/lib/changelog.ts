@@ -25,6 +25,15 @@ export type ChangelogEntry = {
 /** 最新的排在最前面 */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '2.7.4',
+    date: '2026-12-23',
+    title: '兔子模型修复与天气自动联动',
+    items: [
+      { kind: 'fix', text: '修复兔子模型中间镂空、显示不全：改用保拓扑压缩（顶点与三角形数与原模完全一致，仅降低法线/UV 精度与纹理），不再合并相邻顶点' },
+      { kind: 'improve', text: '3D 爱心树移除画布上的天气切换按钮，改为自动联动：关系温度越高越晴好（白天晴天 / 夜晚星空），越低越偏阴雨雪 / 风暴，昼夜随实时时钟自动切换' },
+    ],
+  },
+  {
     version: '2.7.3',
     date: '2026-12-23',
     title: '情侣对互相接单闭环',

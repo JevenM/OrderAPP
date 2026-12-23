@@ -1,16 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import {
-  WEATHER_PRESETS,
-  createLoveTree3D,
-  loadThreeModules,
-  type LoveTree3DHandle,
-  type WeatherId,
-} from '../lib/loveTree3d'
+import { createLoveTree3D, loadThreeModules, type LoveTree3DHandle, type WeatherId } from '../lib/loveTree3d'
 import { loveTreeVisual } from '../lib/loveTree'
+import { weatherForWarmth } from '../lib/loveTreeWeather'
+import { useWarmth } from '../lib/queries'
 import LoveTreeFallback from './LoveTreeFallback'
 
 /**
- * 3D 爱心树：加载 Three.js CDN 后自动播放，支持触屏旋转与天气切换。
+ * 3D 爱心树：加载 Three.js CDN 后自动播放，支持触屏旋转。
+ * 天气不提供手动按钮，而是由「关系温度」与当前时间自动决定：
+ * 温度高偏晴 / 星空夜，温度低偏阴雨雪，昼夜随实时时钟切换。
  * 网络不可用 / 浏览器不支持 WebGL 时自动回退到 SVG 插画版，不留白屏。
  */
 export default function LoveTree({
@@ -18,20 +16,32 @@ export default function LoveTree({
   water,
   wateredMine,
   wateredPeer,
+  memberId,
+  friendId,
 }: {
   streak: number
   water: number
   wateredMine: boolean
   wateredPeer: boolean
+  memberId: string | null
+  friendId: string | null
 }) {
   const v = loveTreeVisual(streak, water)
-  const [weather, setWeather] = useState<WeatherId>('night')
+  const { data: warmth } = useWarmth(memberId, friendId)
+  /** 每分钟推进一次时钟，跨过 6:00 / 18:00 时昼夜天气自动切换 */
+  const [now, setNow] = useState(() => new Date())
+  const weather: WeatherId = useMemo(() => weatherForWarmth(warmth?.temp, now), [warmth?.temp, now])
   const [ready, setReady] = useState(false)
   const [failed, setFailed] = useState(false)
   const hostRef = useRef<HTMLDivElement>(null)
   const handleRef = useRef<LoveTree3DHandle | null>(null)
   const weatherRef = useRef(weather)
   weatherRef.current = weather
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(new Date()), 60_000)
+    return () => window.clearInterval(timer)
+  }, [])
 
   const growth = useMemo(
     () => ({ size: v.size, canopy: v.canopy, dormant: v.dormant, seed: v.seed }),
@@ -85,27 +95,6 @@ export default function LoveTree({
           </div>
         )}
       </div>
-
-      {visible && (
-        <>
-          <div className="pointer-events-none absolute inset-x-0 top-0 flex flex-wrap justify-end gap-1 p-2">
-            {WEATHER_PRESETS.map((preset) => (
-              <button
-                key={preset.id}
-                type="button"
-                onClick={() => setWeather(preset.id)}
-                className={`chip pointer-events-auto border-white/15 bg-black/25 text-[10px] text-white/90 backdrop-blur-sm ${
-                  weather === preset.id ? '!border-rose-300/70 !bg-rose-500/40 !text-white' : ''
-                }`}
-                title={`${preset.label}背景`}
-              >
-                {preset.icon} {preset.label}
-              </button>
-            ))}
-          </div>
-
-        </>
-      )}
     </div>
   )
 }

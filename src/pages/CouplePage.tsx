@@ -7570,7 +7570,14 @@ export default function CouplePage() {
         </div>
 
         <Suspense fallback={<div className="flex h-40 items-center justify-center text-xs text-slate-400">加载中…</div>}>
-          <LoveTree streak={treeStreak} water={treeWater} wateredMine={treeWateredMine} wateredPeer={treeWateredPeer} />
+          <LoveTree
+            streak={treeStreak}
+            water={treeWater}
+            wateredMine={treeWateredMine}
+            wateredPeer={treeWateredPeer}
+            memberId={memberId}
+            friendId={friendId}
+          />
         </Suspense>
 
         <div className="space-y-2 rounded-xl bg-slate-50 p-3">
