@@ -104,22 +104,6 @@ export default function LoveTree({
             ))}
           </div>
 
-          <div className="pointer-events-none absolute inset-x-0 bottom-2 flex justify-center gap-2">
-            <span
-              className={`rounded-full px-2.5 py-0.5 text-[10px] backdrop-blur-sm ${
-                wateredMine ? 'bg-sky-500/35 text-white' : 'bg-black/25 text-white/60'
-              }`}
-            >
-              💧 我{wateredMine ? '已浇水' : '待浇水'}
-            </span>
-            <span
-              className={`rounded-full px-2.5 py-0.5 text-[10px] backdrop-blur-sm ${
-                wateredPeer ? 'bg-sky-500/35 text-white' : 'bg-black/25 text-white/60'
-              }`}
-            >
-              💧 TA{wateredPeer ? '已浇水' : '待浇水'}
-            </span>
-          </div>
         </>
       )}
     </div>

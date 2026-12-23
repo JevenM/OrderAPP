@@ -25,6 +25,16 @@ export type ChangelogEntry = {
 /** 最新的排在最前面 */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '2.7.0',
+    date: '2026-12-23',
+    title: '3D 爱心树造型与树下生态升级',
+    items: [
+      { kind: 'improve', text: '参考蚂蚁森林山桃 / 紫薇等树皮肤的自然树冠层次，树冠改为绿叶为主、少量粉樱点缀，爱心改为带倒角的 3D 立体造型并稀疏分布' },
+      { kind: 'fix', text: '初始相机按树高自适应取景，整棵树默认完整居中显示在画布内；删除画布上重复的「已浇水」徽标' },
+      { kind: 'new', text: '树下新增多色小花与草丛、最多 3 只飞舞的蝴蝶，以及 1 只会在草丛里蹦跳活动、静坐休息、趴下睡觉的小兔子' },
+    ],
+  },
+  {
     version: '2.6.9',
     date: '2026-12-23',
     title: '3D 梦幻爱心树',
