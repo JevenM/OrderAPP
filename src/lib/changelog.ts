@@ -25,6 +25,14 @@ export type ChangelogEntry = {
 /** 最新的排在最前面 */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '2.7.5',
+    date: '2026-12-24',
+    title: '自定义兑换弹窗布局优化',
+    items: [
+      { kind: 'fix', text: '修复「爱的积分小卖部」自定义兑换弹窗元素贴边、布局错乱：统一限宽与内容内边距，表情选择改为自适应等分网格，与其他弹窗风格一致' },
+    ],
+  },
+  {
     version: '2.7.4',
     date: '2026-12-23',
     title: '兔子模型修复与天气自动联动',

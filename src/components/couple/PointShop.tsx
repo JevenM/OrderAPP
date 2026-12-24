@@ -440,14 +440,14 @@ export default function PointShop({
         </section>
       )}
 
-      <Modal open={customOpen} onClose={() => setCustomOpen(false)} title="自定义兑换">
-        <div className="space-y-3">
-          <div className="flex gap-1.5">
+      <Modal open={customOpen} onClose={() => setCustomOpen(false)} title="自定义兑换" className="max-w-sm">
+        <div className="space-y-3 px-5 pb-5">
+          <div className="grid grid-cols-6 gap-2">
             {CUSTOM_EMOJI.map((e) => (
               <button
                 key={e}
                 type="button"
-                className={`grid h-9 w-9 place-items-center rounded-lg border text-lg ${
+                className={`grid h-10 w-full place-items-center rounded-xl border text-lg ${
                   form.emoji === e ? 'border-brand-300 bg-brand-50' : 'border-slate-200'
                 }`}
                 onClick={() => setForm((f) => ({ ...f, emoji: e }))}
