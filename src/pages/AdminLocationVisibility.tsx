@@ -109,10 +109,10 @@ export default function AdminLocationVisibility() {
       <section className="card space-y-2">
         <h2 className="font-semibold">🗺️ 位置通知可见设置</h2>
         <p className="text-xs leading-relaxed text-slate-500">
-          按情侣对配置单向可见：开启后，查看方底栏会出现「轨迹」入口，可看到对方当天每次登录位置连成的轨迹，并随对方再次登录实时更新。
+          按情侣对配置单向可见：开启后，查看方在互动模块中会出现「位置轨迹」入口，可看到对方登录期间每小时记录的位置，按天连线实时更新。
         </p>
         <p className="text-2xs leading-relaxed text-slate-400">
-          默认双向关闭；仅记录登录时刻的单点，不做连续定位。地图密钥已配置，新部署域名需同步加入高德白名单。
+          默认双向关闭；登录状态下每小时采一次，100 米内视为同一个点，不做连续定位。地图密钥已配置，新部署域名需同步加入高德白名单。
         </p>
       </section>
 

@@ -10,7 +10,6 @@ import { queryKeys, useLoginLocations } from '../lib/queries'
 import {
   localDateOf,
   mergeNearbyLoginPoints,
-  selectMarkerRows,
   toTrackPoints,
   trackDateFilter,
   type TrackRange,
@@ -30,8 +29,8 @@ type Props = {
 }
 
 /**
- * 被授权方查看对方登录位置轨迹：今天 / 指定日期 / 至今全部三档。
- * 数据按情侣对 + owner + 本地日期查询；地图点从 WGS-84 转 GCJ-02 后绘制。
+ * 被授权方查看对方位置轨迹：今天 / 指定日期 / 至今全部三档。
+ * 单日按时间顺序连线，至今全部只显示点位；地图点从 WGS-84 转 GCJ-02 后绘制。
  * 换肤后底图样式需刷新页面才更新（高德 mapStyle 只在初始化时生效）。
  */
 export default function LocationTrackPage({ embedded = false, partnerName }: Props) {
@@ -114,15 +113,20 @@ export default function LocationTrackPage({ embedded = false, partnerName }: Pro
     if (!track.length) return
     // 高德要求 LngLat(经度, 纬度)，不能传 {lat,lng} 普通对象
     const path = track.map((p) => new AMap.LngLat(p.lng, p.lat))
-    const marked = new Set(toTrackPoints(selectMarkerRows(points, range)).map((p) => p.eventKey))
-    const markers = track
-      .filter((p) => marked.has(p.eventKey))
-      .map((p) => new AMap.Marker({
-        position: new AMap.LngLat(p.lng, p.lat),
-        title: range === 'all'
-          ? `${localDateOf(Date.parse(p.at))} ${timeCn(p.at)}`
-          : timeCn(p.at),
-      }))
+    const markers = track.map((p) => new AMap.Marker({
+      position: new AMap.LngLat(p.lng, p.lat),
+      title: range === 'all'
+        ? `${localDateOf(Date.parse(p.at))} ${timeCn(p.at)}`
+        : timeCn(p.at),
+    }))
+    // 「至今全部」只给点位，不连线
+    if (range === 'all') {
+      map.add(markers)
+      overlaysRef.current = markers
+      map.setFitView(markers)
+      return
+    }
+    // 单日轨迹按时间顺序连线（toTrackPoints 已按 captured_at 升序）
     if (path.length > 1) {
       const line = new AMap.Polyline({
         path,
@@ -172,11 +176,11 @@ export default function LocationTrackPage({ embedded = false, partnerName }: Pro
         <div className="flex items-center justify-between gap-2">
           <h2 className="font-semibold">🗺️ {name} 的位置轨迹</h2>
           <span className="chip border-brand-200 bg-brand-50 text-brand-600">
-            {loading ? '加载中' : `${points.length} 个登录点`}
+            {loading ? '加载中' : `${points.length} 个位置点`}
           </span>
         </div>
         <p className="text-xs leading-relaxed text-slate-500">
-          每个点是 {name} 当天打开应用时的位置，按天连成轨迹；同一天在同一个地方（500 米内）只记一个点。
+          {name} 在登录状态下每小时记录一次位置；同一天 100 米内视为同一个点，当天按时间顺序连成轨迹。
         </p>
         <div className="flex gap-1.5">
           {rangeTabs.map((tab) => (
@@ -209,7 +213,7 @@ export default function LocationTrackPage({ embedded = false, partnerName }: Pro
         )}
         {range === 'all' && (
           <p className="text-2xs leading-relaxed text-slate-400">
-            折线包含该日期范围内的全部登录点，最多 3000 个；标记只显示每天的首个点与最近一个点。
+            只展示全部位置点位，不连线，最多 3000 个点。
           </p>
         )}
       </section>
@@ -241,7 +245,12 @@ export default function LocationTrackPage({ embedded = false, partnerName }: Pro
           </div>
           <div className="flex items-center gap-3 text-2xs text-slate-400">
             <span className="inline-flex items-center gap-1">
-              <span className="h-0.5 w-4 rounded bg-rose-500" /> 登录轨迹
+              {range === 'all' ? (
+                <span className="h-2 w-2 rounded-full bg-rose-500" />
+              ) : (
+                <span className="h-0.5 w-4 rounded bg-rose-500" />
+              )}
+              {range === 'all' ? '位置点位' : '当日轨迹'}
             </span>
             <span>精度以浏览器定位为准，仅供参考</span>
           </div>
@@ -250,7 +259,7 @@ export default function LocationTrackPage({ embedded = false, partnerName }: Pro
 
       <section className="card space-y-2">
         <h3 className="text-sm font-semibold text-slate-500">
-          {range === 'today' ? '今天的登录点' : range === 'date' ? `${selectedDate} 的登录点` : '全部登录点'}
+          {range === 'today' ? '今天的位置点' : range === 'date' ? `${selectedDate} 的位置点` : '全部位置点'}
         </h3>
         {loading ? (
           <SkeletonList rows={2} variant="row" compact />

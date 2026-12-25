@@ -1,12 +1,15 @@
 import { toDayStr } from './date'
 import { distanceMeters, wgs84ToGcj02, type LatLng } from './geo'
 
+/** 登录态常驻时每隔 1 小时采一次位置 */
+export const LOGIN_LOCATION_INTERVAL_MS = 60 * 60 * 1000
+
 /**
  * 「同一处」的判定半径（米）。
- * 浏览器定位本身就有几十米抖动，500 米以内视为没有移动：
- * 一天里反复在家/公司登录，表里只留一个点，不堆一串几乎重合的坐标。
+ * 浏览器定位本身有几十米抖动，100 米以内视为没有移动：
+ * 在同一处停留多个小时，表里只留一个点，不堆一串几乎重合的坐标。
  */
-export const LOGIN_POINT_SAME_PLACE_METERS = 500
+export const LOGIN_POINT_SAME_PLACE_METERS = 100
 
 /** 与 0050 迁移里 couple_login_locations 的列保持一致 */
 export interface LoginLocationRow {
@@ -43,24 +46,6 @@ export function trackDateFilter(range: TrackRange, selectedDate: string, today: 
   return selectedDate || today
 }
 
-/**
- * 'all' 档点位可能上千，标记只取每天的第一个点与最后一个点；
- * 折线仍然画全部点，避免几千个 Marker 把地图拖垮。
- */
-export function selectMarkerRows(rows: readonly LoginLocationRow[], range: TrackRange): LoginLocationRow[] {
-  if (range !== 'all') return [...rows]
-  const seen = new Set<string>()
-  const picked: LoginLocationRow[] = []
-  for (const row of rows) {
-    if (seen.has(row.local_date)) continue
-    seen.add(row.local_date)
-    picked.push(row)
-  }
-  const last = rows[rows.length - 1]
-  if (last && !picked.includes(last)) picked.push(last)
-  return picked
-}
-
 /** 精度上限放宽到 100km：城市级粗定位也留着，明显异常值丢弃 */
 export function isValidCoordinate(lat: number, lng: number, accuracy: number): boolean {
   return (
@@ -70,14 +55,9 @@ export function isValidCoordinate(lat: number, lng: number, accuracy: number): b
   )
 }
 
-/** 每次登录一个唯一键，重复提交由数据库唯一索引吞掉 */
+/** 每次采集一个唯一键，重复提交由数据库唯一索引吞掉 */
 export function buildEventKey(memberId: string, uuid: string): string {
   return `${memberId}:${uuid}`
-}
-
-/** 每天一个唯一键：登录态常驻不重登时，跨天也能在轨迹页留下当天的位置点 */
-export function buildDailyEventKey(memberId: string, localDate: string): string {
-  return `${memberId}:day:${localDate}`
 }
 
 /** 本地日期，不能用 toISOString().slice(0,10)：UTC+8 跨天会归错日 */
@@ -86,10 +66,10 @@ export function localDateOf(timestampMs: number): string {
 }
 
 /**
- * 同一天里相距不超过 500 米的登录点合并成一个：坐标保留首次出现的位置，
- * 时间与精度刷新成最后一次，于是「今天一直在同一个地方」只显示一个点。
+ * 同一天里相距不超过 100 米的采点合并成一个：坐标保留首次出现的位置，
+ * 时间与精度刷新成最后一次，于是「一直在同一个地方」只显示一个点。
  *
- * 跨天不合并 —— 「至今全部」档要靠每天的点画轨迹与标记，合并会丢掉天维度。
+ * 跨天不合并 —— 「至今全部」档要靠每天的点展示点位，合并会丢掉天维度。
  * 返回新数组，不改入参（React 侧按引用做 memo）。
  */
 export function mergeNearbyLoginPoints(

@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import {
-  buildDailyEventKey,
+  LOGIN_LOCATION_INTERVAL_MS,
+  LOGIN_POINT_SAME_PLACE_METERS,
   buildEventKey,
   isValidCoordinate,
   localDateOf,
   mergeNearbyLoginPoints,
-  selectMarkerRows,
   toTrackPoints,
   trackDateFilter,
   type LoginLocationRow,
@@ -27,6 +27,11 @@ const row = (patch: Partial<LoginLocationRow>): LoginLocationRow => ({
 })
 
 describe('登录位置采集', () => {
+  it('登录态每小时采一次，100 米内视为同一个点', () => {
+    expect(LOGIN_LOCATION_INTERVAL_MS).toBe(60 * 60 * 1000)
+    expect(LOGIN_POINT_SAME_PLACE_METERS).toBe(100)
+  })
+
   it('坐标校验覆盖 NaN / 超界 / 负精度 / 异常大精度', () => {
     expect(isValidCoordinate(39.9, 116.4, 10)).toBe(true)
     expect(isValidCoordinate(Number.NaN, 116.4, 10)).toBe(false)
@@ -42,14 +47,12 @@ describe('登录位置采集', () => {
     expect(localDateOf(new Date(2026, 0, 1, 0, 5).getTime())).toBe('2026-01-01')
   })
 
-  it('每次登录生成不同 event_key', () => {
-    expect(buildEventKey('B', 'uuid-1')).toBe('B:uuid-1')
-    expect(buildEventKey('B', 'uuid-1')).not.toBe(buildEventKey('B', 'uuid-2'))
-    expect(buildDailyEventKey('B', '2026-12-23')).toBe('B:day:2026-12-23')
-    expect(buildDailyEventKey('B', '2026-12-23')).not.toBe(buildDailyEventKey('B', '2026-12-24'))
+  it('每次采集生成不同 event_key', () => {
+    expect(buildEventKey('B', '1764867600000')).toBe('B:1764867600000')
+    expect(buildEventKey('B', '1764867600000')).not.toBe(buildEventKey('B', '1764871200000'))
   })
 
-  it('轨迹按落库时间排序并丢弃无效坐标', () => {
+  it('轨迹按落库时间升序并丢弃无效坐标', () => {
     const points = toTrackPoints([
       row({ id: 'late', event_key: 'B:3', captured_at: new Date(2026, 11, 5, 11).toISOString() }),
       row({ id: 'bad', latitude: Number.NaN, event_key: 'B:2' }),
@@ -66,29 +69,18 @@ describe('登录位置采集', () => {
     expect(trackDateFilter('date', '', '2026-12-05')).toBe('2026-12-05')
     expect(trackDateFilter('all', '2026-12-01', '2026-12-05')).toBeNull()
   })
-
-  it('至今全部的标记点只取每天首点与全局末点', () => {
-    const rows = [
-      row({ id: '1', local_date: '2026-12-04', event_key: 'B:1' }),
-      row({ id: '2', local_date: '2026-12-04', event_key: 'B:2' }),
-      row({ id: '3', local_date: '2026-12-05', event_key: 'B:3' }),
-      row({ id: '4', local_date: '2026-12-05', event_key: 'B:4' }),
-    ]
-    expect(selectMarkerRows(rows, 'all').map((r) => r.event_key)).toEqual(['B:1', 'B:3', 'B:4'])
-    expect(selectMarkerRows(rows, 'today')).toHaveLength(4)
-  })
 })
 
-describe('同一处重复登录合并', () => {
-  // 0.001 度纬度 ≈ 111 米，0.01 度 ≈ 1.1 公里
+describe('同一处重复采点合并', () => {
+  // 0.001 度纬度 ≈ 111 米，0.0008 ≈ 89 米
   const near = (delta: number) => ({ latitude: 39.9042 + delta })
 
-  it('同一天 500 米内的多次登录只留一个点，时间与精度取最新', () => {
+  it('同一天 100 米内的多次采集只留一个点，时间与精度取最新', () => {
     const at = (h: number) => new Date(2026, 11, 5, h).toISOString()
     const rows = [
       row({ id: 'a', event_key: 'B:1', accuracy: 30, client_at: at(9), captured_at: at(9) }),
-      row({ id: 'b', event_key: 'B:2', ...near(0.002), accuracy: 12, client_at: at(10), captured_at: at(10) }),
-      row({ id: 'c', event_key: 'B:3', ...near(0.004), accuracy: 8, client_at: at(11), captured_at: at(11) }),
+      row({ id: 'b', event_key: 'B:2', ...near(0.0002), accuracy: 12, client_at: at(10), captured_at: at(10) }),
+      row({ id: 'c', event_key: 'B:3', ...near(0.0008), accuracy: 8, client_at: at(11), captured_at: at(11) }),
     ]
     const merged = mergeNearbyLoginPoints(rows)
     expect(merged).toHaveLength(1)
@@ -99,12 +91,13 @@ describe('同一处重复登录合并', () => {
     expect(merged[0].accuracy).toBe(8)
   })
 
-  it('超过 500 米就是另一个地方，各留一个点', () => {
+  it('超过 100 米就是另一个地方，各留一个点', () => {
     const rows = [
       row({ id: 'home', event_key: 'B:1' }),
-      row({ id: 'office', event_key: 'B:2', ...near(0.01) }),
+      row({ id: 'nearby', event_key: 'B:2', ...near(0.001) }),
+      row({ id: 'office', event_key: 'B:3', ...near(0.01) }),
     ]
-    expect(mergeNearbyLoginPoints(rows).map((r) => r.id)).toEqual(['home', 'office'])
+    expect(mergeNearbyLoginPoints(rows).map((r) => r.id)).toEqual(['home', 'nearby', 'office'])
   })
 
   it('当天往返两地也只留两个点，不会按次数累加', () => {
@@ -128,7 +121,7 @@ describe('同一处重复登录合并', () => {
   it('不修改入参数组', () => {
     const rows = [
       row({ id: 'a', event_key: 'B:1' }),
-      row({ id: 'b', event_key: 'B:2', ...near(0.002), accuracy: 8, client_at: new Date(2026, 11, 5, 10).toISOString() }),
+      row({ id: 'b', event_key: 'B:2', ...near(0.0002), accuracy: 8, client_at: new Date(2026, 11, 5, 10).toISOString() }),
     ]
     const snapshot = rows.map((r) => ({ ...r }))
     mergeNearbyLoginPoints(rows)

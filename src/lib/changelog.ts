@@ -24,6 +24,15 @@ export type ChangelogEntry = {
 
 /** 最新的排在最前面 */
 export const CHANGELOG: ChangelogEntry[] = [
+  // {
+  //   version: '2.7.6',
+  //   date: '2026-12-25',
+  //   title: '位置轨迹采集与展示优化',
+  //   items: [
+  //     { kind: 'improve', text: '位置轨迹改为登录状态下每小时记录一次位置，同一点判定半径从 500 米收紧到 100 米，轨迹更细致' },
+  //     { kind: 'improve', text: '「今天 / 指定日期」按时间顺序连线；「至今全部」不再跨天连线，只展示全部位置点位' },
+  //   ],
+  // },
   {
     version: '2.7.5',
     date: '2026-12-24',

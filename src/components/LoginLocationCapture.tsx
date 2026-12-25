@@ -1,66 +1,62 @@
 import { useEffect, useRef, useState } from 'react'
 import { insertLoginLocation } from '../lib/db'
-import { buildDailyEventKey, isValidCoordinate, localDateOf } from '../lib/loginLocation'
+import {
+  LOGIN_LOCATION_INTERVAL_MS,
+  buildEventKey,
+  isValidCoordinate,
+  localDateOf,
+} from '../lib/loginLocation'
 import { useFriends } from '../store/friends'
 import { useSession } from '../store/session'
 
 /**
- * 每个「本地自然日」采一次当前位置，不渲染 UI。
- * 过去用 session.loginAt 当唯一键，但 60 分钟只是闲置超时：
- * 只要用户每天使用应用，登录态就跨天沿用，loginAt 不变，后续几天全部没有位置点。
- * 现在改成按天去重，并在跨天 / 回到前台时补采，登录态常驻也能每天留下一个点。
- * 权限拒绝 / 超时 / 非安全上下文一律静默跳过，绝不阻断使用。
+ * 用户在登录状态时每隔 1 小时采一次当前位置，不渲染 UI。
+ * 100 米内视为同一个点（坐标保留首次、时间刷到最新）由 insertLoginLocation 负责。
+ * 30 秒检查一次是否满 1 小时，并在回到前台时立即检查：应用常驻、后台节流或跨天都能按时补采。
+ * 权限拒绝 / 超时 / 非安全上下文一律静默跳过，绝不阻断使用；失败限次重试。
  *
  * 管理员切到某个她的视角时 session.code 为空（见 store/session.tsx），据此排除代看误采集。
  */
 export default function LoginLocationCapture() {
   const { memberId, role, code, loginAt } = useSession()
   const { friends } = useFriends()
-  const [day, setDay] = useState(() => localDateOf(Date.now()))
+  const [captureTick, setCaptureTick] = useState(0)
   const [retryTick, setRetryTick] = useState(0)
-  const firedRef = useRef<string | null>(null)
-  const inFlightRef = useRef<string | null>(null)
-  const retryRef = useRef<{ key: string; count: number }>({ key: '', count: 0 })
+  const lastAtRef = useRef(0)
+  const inFlightRef = useRef(false)
+  const retryCountRef = useRef(0)
 
   const partnerId = friends.find((f) => f.memberId !== '__admin__' && f.memberId !== memberId)?.memberId ?? null
 
-  // 跨天（含应用常驻过午夜）以及从后台回到前台时刷新当前本地日
   useEffect(() => {
-    const syncDay = () => {
-      const today = localDateOf(Date.now())
-      setDay((prev) => (prev === today ? prev : today))
+    const check = () => {
+      if (Date.now() - lastAtRef.current >= LOGIN_LOCATION_INTERVAL_MS) setCaptureTick((t) => t + 1)
     }
-    const timer = window.setInterval(syncDay, 60_000)
-    document.addEventListener('visibilitychange', syncDay)
+    const timer = window.setInterval(check, 30_000)
+    document.addEventListener('visibilitychange', check)
     return () => {
       window.clearInterval(timer)
-      document.removeEventListener('visibilitychange', syncDay)
+      document.removeEventListener('visibilitychange', check)
     }
   }, [])
 
   useEffect(() => {
-    if (role !== 'her' || !code || !memberId || !partnerId) {
+    if (role !== 'her' || !code || !memberId || !partnerId || !loginAt) {
       console.debug('[登录定位] 跳过采集', { role, hasCode: Boolean(code), hasMember: Boolean(memberId), hasPartner: Boolean(partnerId) })
       return
     }
-    if (!loginAt) {
-      console.debug('[登录定位] 缺少登录标识，跳过采集')
-      return
-    }
-    const key = `${memberId}:${partnerId}:${day}`
-    if (firedRef.current === key || inFlightRef.current === key) return
-    if (retryRef.current.key !== key) retryRef.current = { key, count: 0 }
+    if (inFlightRef.current || Date.now() - lastAtRef.current < LOGIN_LOCATION_INTERVAL_MS) return
     if (!window.isSecureContext || !navigator.geolocation) {
       console.debug('[登录定位] 环境不支持定位（需 HTTPS 或 localhost）')
       return
     }
 
-    inFlightRef.current = key
+    inFlightRef.current = true
     let cancelled = false
     let retryTimer = 0
     const retryLater = () => {
-      if (cancelled || retryRef.current.count >= 3) return
-      retryRef.current.count += 1
+      if (cancelled || retryCountRef.current >= 3) return
+      retryCountRef.current += 1
       retryTimer = window.setTimeout(() => setRetryTick((t) => t + 1), 60_000)
     }
 
@@ -68,32 +64,32 @@ export default function LoginLocationCapture() {
       navigator.geolocation.getCurrentPosition(
         (position) => {
           if (cancelled) return
-          inFlightRef.current = null
+          inFlightRef.current = false
           const { latitude, longitude, accuracy } = position.coords
           // timestamp 在 Position 上而不是 coords 上；缺失或异常时用当前时间兜底
           const rawAt = Number.isFinite(position.timestamp) && position.timestamp > 0 ? position.timestamp : Date.now()
-          // 缓存坐标可能来自前一天，归到当天需要换成当前时刻
-          const at = localDateOf(rawAt) === day ? rawAt : Date.now()
-          if (!isValidCoordinate(latitude, longitude, accuracy) || Date.now() - at > 120_000) {
-            console.debug('[登录定位] 丢弃异常坐标或过期时间戳', { latitude, longitude, accuracy, at })
+          const at = Date.now() - rawAt > 120_000 ? Date.now() : rawAt
+          if (!isValidCoordinate(latitude, longitude, accuracy)) {
+            console.debug('[登录定位] 丢弃异常坐标', { latitude, longitude, accuracy })
             retryLater()
             return
           }
+          const localDate = localDateOf(at)
           void insertLoginLocation({
             ownerId: memberId,
             userA: memberId,
             userB: partnerId,
-            localDate: day,
+            localDate,
             latitude,
             longitude,
             accuracy,
             clientAt: new Date(at).toISOString(),
-            // 同日固定同一个 event_key，刷新重放 / 重复点击都被唯一索引吞掉
-            eventKey: buildDailyEventKey(memberId, day),
+            eventKey: buildEventKey(memberId, String(at)),
           })
             .then(() => {
-              firedRef.current = key
-              console.debug('[登录定位] 已写入当天位置点', day)
+              lastAtRef.current = Date.now()
+              retryCountRef.current = 0
+              console.debug('[登录定位] 已写入位置点', localDate)
             })
             .catch((error: unknown) => {
               console.warn('[登录定位] 写入失败', error)
@@ -102,21 +98,21 @@ export default function LoginLocationCapture() {
         },
         (error) => {
           if (cancelled) return
-          inFlightRef.current = null
+          inFlightRef.current = false
           console.debug('[登录定位] 浏览器定位失败', error?.message ?? error)
           retryLater()
         },
         { enableHighAccuracy: true, timeout: 10_000, maximumAge: 60_000 }
       )
     } catch {
-      inFlightRef.current = null
+      inFlightRef.current = false
     }
     return () => {
       cancelled = true
       if (retryTimer) window.clearTimeout(retryTimer)
-      if (inFlightRef.current === key) inFlightRef.current = null
+      if (inFlightRef.current) inFlightRef.current = false
     }
-  }, [memberId, partnerId, role, code, loginAt, day, retryTick])
+  }, [memberId, partnerId, role, code, loginAt, captureTick, retryTick])
 
   return null
 }
