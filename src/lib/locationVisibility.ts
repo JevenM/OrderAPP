@@ -43,6 +43,17 @@ export function canViewPartnerTrack(cfg: PairLocationSettings | null, viewerId: 
   return false
 }
 
+/**
+ * 对方是否被授权查看「我」的轨迹。
+ * 为 false 时「我」无需为轨迹采集获取位置（登录时 / 每小时间歇定位都可跳过），
+ * 与「我能否看对方」(canViewPartnerTrack) 方向相反；同在检测不依赖此判定。
+ */
+export function canPartnerViewMyTrack(cfg: PairLocationSettings | null, meId: string): boolean {
+  if (!cfg || !meId) return false
+  const partner = partnerOf([cfg.member_a, cfg.member_b], meId)
+  return partner ? canViewPartnerTrack(cfg, partner) : false
+}
+
 /** 会话是否已过期：idle 不算过期；时间解析失败按过期处理 */
 export function isTogetherSessionExpired(cfg: PairLocationSettings | null, nowMs: number): boolean {
   if (!cfg || cfg.together_state === 'idle') return false

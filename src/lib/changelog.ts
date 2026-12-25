@@ -25,6 +25,15 @@ export type ChangelogEntry = {
 /** 最新的排在最前面 */
 export const CHANGELOG: ChangelogEntry[] = [
   // {
+  //   version: '2.7.7',
+  //   date: '2026-12-25',
+  //   title: '位置采集按可见权限按需触发',
+  //   items: [
+  //     { kind: 'improve', text: '仅当对方被授权查看 TA 的位置时，才在登录时与每小时间歇性获取位置；未授权的一方跳过轨迹定位，节省浏览器定位接口访问次数' },
+  //     { kind: 'improve', text: '同在检测使用独立定位链路，不受单向可见开关影响，点红心后照常定位并显示距离' },
+  //   ],
+  // },
+  // {
   //   version: '2.7.6',
   //   date: '2026-12-25',
   //   title: '位置轨迹采集与展示优化',

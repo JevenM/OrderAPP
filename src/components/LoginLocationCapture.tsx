@@ -7,10 +7,13 @@ import {
   localDateOf,
 } from '../lib/loginLocation'
 import { useFriends } from '../store/friends'
+import { useLocationSettings } from '../store/locationSettings'
 import { useSession } from '../store/session'
 
 /**
- * 用户在登录状态时每隔 1 小时采一次当前位置，不渲染 UI。
+ * 仅当对方被授权查看「我」的位置时，在登录状态下每隔 1 小时采一次位置，不渲染 UI。
+ * 未被授权时跳过登录时与每小时间歇性的定位调用，节省浏览器定位接口访问次数；
+ * 同在检测走 TogetherStatus 的 watchPosition，与本组件完全独立，不受此开关影响。
  * 100 米内视为同一个点（坐标保留首次、时间刷到最新）由 insertLoginLocation 负责。
  * 30 秒检查一次是否满 1 小时，并在回到前台时立即检查：应用常驻、后台节流或跨天都能按时补采。
  * 权限拒绝 / 超时 / 非安全上下文一律静默跳过，绝不阻断使用；失败限次重试。
@@ -20,6 +23,7 @@ import { useSession } from '../store/session'
 export default function LoginLocationCapture() {
   const { memberId, role, code, loginAt } = useSession()
   const { friends } = useFriends()
+  const { partnerCanViewMe } = useLocationSettings()
   const [captureTick, setCaptureTick] = useState(0)
   const [retryTick, setRetryTick] = useState(0)
   const lastAtRef = useRef(0)
@@ -43,6 +47,10 @@ export default function LoginLocationCapture() {
   useEffect(() => {
     if (role !== 'her' || !code || !memberId || !partnerId || !loginAt) {
       console.debug('[登录定位] 跳过采集', { role, hasCode: Boolean(code), hasMember: Boolean(memberId), hasPartner: Boolean(partnerId) })
+      return
+    }
+    if (!partnerCanViewMe) {
+      console.debug('[登录定位] 对方未被授权查看我的位置，跳过本次定位')
       return
     }
     if (inFlightRef.current || Date.now() - lastAtRef.current < LOGIN_LOCATION_INTERVAL_MS) return
@@ -112,7 +120,7 @@ export default function LoginLocationCapture() {
       if (retryTimer) window.clearTimeout(retryTimer)
       if (inFlightRef.current) inFlightRef.current = false
     }
-  }, [memberId, partnerId, role, code, loginAt, captureTick, retryTick])
+  }, [memberId, partnerId, role, code, loginAt, partnerCanViewMe, captureTick, retryTick])
 
   return null
 }

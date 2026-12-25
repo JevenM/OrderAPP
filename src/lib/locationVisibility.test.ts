@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  canPartnerViewMyTrack,
   canViewPartnerTrack,
   isTogetherSessionActive,
   isTogetherSessionExpired,
@@ -59,6 +60,24 @@ describe('情侣位置可见性', () => {
     expect(partnerOf(['A', 'B'], 'A')).toBe('B')
     expect(partnerOf(['B', 'A'], 'B')).toBe('A')
     expect(partnerOf(['A', 'B'], 'C')).toBeNull()
+  })
+
+  it('按需采集判定看「对方能否看我」：仅开 A 看 B 时 A 跳过、B 采集', () => {
+    const settings = cfg({ a_sees_b: true })
+    expect(canPartnerViewMyTrack(settings, 'A')).toBe(false)
+    expect(canPartnerViewMyTrack(settings, 'B')).toBe(true)
+    expect(canPartnerViewMyTrack(cfg({ b_sees_a: true }), 'A')).toBe(true)
+    expect(canPartnerViewMyTrack(cfg({ b_sees_a: true }), 'B')).toBe(false)
+  })
+
+  it('按需采集判定：双向开启都采集，双向关闭都不采集，无配置/第三人跳过', () => {
+    expect(canPartnerViewMyTrack(cfg({ a_sees_b: true, b_sees_a: true }), 'A')).toBe(true)
+    expect(canPartnerViewMyTrack(cfg({ a_sees_b: true, b_sees_a: true }), 'B')).toBe(true)
+    expect(canPartnerViewMyTrack(cfg(), 'A')).toBe(false)
+    expect(canPartnerViewMyTrack(cfg(), 'B')).toBe(false)
+    expect(canPartnerViewMyTrack(null, 'A')).toBe(false)
+    expect(canPartnerViewMyTrack(cfg({ a_sees_b: true, b_sees_a: true }), '')).toBe(false)
+    expect(canPartnerViewMyTrack(cfg({ a_sees_b: true, b_sees_a: true }), 'C')).toBe(false)
   })
 })
 

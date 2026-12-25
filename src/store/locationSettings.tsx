@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { getPairLocationSettings, type PairLocationSettings } from '../lib/db'
-import { canViewPartnerTrack } from '../lib/locationVisibility'
+import { canPartnerViewMyTrack, canViewPartnerTrack } from '../lib/locationVisibility'
 import { POLL, useRealtime } from '../lib/realtime'
 import { useToast } from '../components/Toast'
 import { useFriends } from './friends'
@@ -13,6 +13,8 @@ interface LocationSettingsValue {
   settings: PairLocationSettings | null
   /** 当前登录者是否被授权查看对方当天轨迹 */
   canViewTrack: boolean
+  /** 对方是否被授权查看当前登录者的轨迹；为 false 时可跳过登录/间歇性定位 */
+  partnerCanViewMe: boolean
   loading: boolean
   reload: () => void
 }
@@ -68,6 +70,7 @@ export function LocationSettingsProvider({ children }: { children: ReactNode }) 
   )
 
   const canViewTrack = canViewPartnerTrack(settings, memberId ?? '')
+  const partnerCanViewMe = canPartnerViewMyTrack(settings, memberId ?? '')
 
   // 对方新登录时轻提醒一次；同样限定情侣对 + owner，不刷别对情侣的屏
   useRealtime(
@@ -88,8 +91,8 @@ export function LocationSettingsProvider({ children }: { children: ReactNode }) 
   )
 
   const value = useMemo<LocationSettingsValue>(
-    () => ({ pair, partnerId, settings, canViewTrack, loading, reload }),
-    [pair, partnerId, settings, canViewTrack, loading, reload]
+    () => ({ pair, partnerId, settings, canViewTrack, partnerCanViewMe, loading, reload }),
+    [pair, partnerId, settings, canViewTrack, partnerCanViewMe, loading, reload]
   )
 
   return <LocationSettingsContext.Provider value={value}>{children}</LocationSettingsContext.Provider>
