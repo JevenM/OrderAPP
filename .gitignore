@@ -13,7 +13,6 @@ dist-ssr
 !.vscode/extensions.json
 .codebuddy/*
 .workbuddy/*
-.github/*
 dev.log
 install.log
 backup/
