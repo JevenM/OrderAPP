@@ -1,6 +1,7 @@
 import { EmptyState, SkeletonList } from '../components/States'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Avatar from '../components/Avatar'
+import DateField from '../components/DateField'
 import Pager from '../components/Pager'
 import { useToast } from '../components/Toast'
 import { useConfirm } from '../components/Modal'
@@ -12,6 +13,8 @@ import { useMembers } from '../store/members'
 
 /** 动态卡片较高，一页 10 条；列表不滚动，翻页查看（苹果设备内部滚动条划不动） */
 const FEED_PAGE_SIZE = 10
+/** 删除后给 5 秒前端撤销窗口，点「撤销」即取消实际删除 */
+const UNDO_DELETE_MS = 5000
 
 /** 管理员饭圈动态管理：按日期范围 / 成员 / 关键词筛选，支持查看、编辑、删除与批量删除、导出 */
 export default function AdminFeed() {
@@ -20,7 +23,6 @@ export default function AdminFeed() {
   const { members, loading: membersLoading } = useMembers()
   const [rows, setRows] = useState<PostWithMeta[]>([])
   const [loading, setLoading] = useState(true)
-  const [deleting, setDeleting] = useState(false)
   const [page, setPage] = useState(0)
 
   /* 分页：数据攒多了不能一次全渲染，切片交给 Pager */
@@ -68,6 +70,42 @@ export default function AdminFeed() {
   const totalLikes = useMemo(() => rows.reduce((sum, row) => sum + row.likes.length, 0), [rows])
   const totalComments = useMemo(() => rows.reduce((sum, row) => sum + row.comments.length, 0), [rows])
 
+  const undoTimers = useRef<number[]>([])
+  useEffect(() => () => undoTimers.current.forEach((t) => window.clearTimeout(t)), [])
+
+  /** 5 秒撤销窗口：先在前端暂存，超时才真正删库，不需要额外的恢复表 */
+  const deleteWithUndo = (ids: string[], label: string) => {
+    let cancelled = false
+    const timer = window.setTimeout(() => {
+      undoTimers.current = undoTimers.current.filter((t) => t !== timer)
+      if (cancelled) return
+      void (async () => {
+        try {
+          await deletePosts(ids)
+          setRows((prev) => prev.filter((row) => !ids.includes(row.id)))
+          setSelected((prev) => {
+            const next = new Set(prev)
+            for (const id of ids) next.delete(id)
+            return next
+          })
+          toast.show(`已删除 ${label}`)
+        } catch (error) {
+          toast.show((error as Error).message, 'err')
+        }
+      })()
+    }, UNDO_DELETE_MS)
+    undoTimers.current.push(timer)
+    toast.show(`已删除 ${label}，5 秒内可撤销`, 'ok', {
+      label: '撤销',
+      onClick: () => {
+        cancelled = true
+        window.clearTimeout(timer)
+        undoTimers.current = undoTimers.current.filter((t) => t !== timer)
+        toast.show('已撤销删除')
+      },
+    })
+  }
+
   const toggleSelect = (id: string) =>
     setSelected((prev) => {
       const next = new Set(prev)
@@ -82,34 +120,15 @@ export default function AdminFeed() {
 
   const removeSelected = async () => {
     if (!selected.size) return
-    if (!(await confirm({ title: '批量删除动态', message: `确定删除选中的 ${selected.size} 条动态？其点赞与评论会一并删除，不可恢复。`, danger: true }))) return
-    setDeleting(true)
-    try {
-      await deletePosts([...selected])
-      toast.show(`已删除 ${selected.size} 条动态`)
-      setSelected(new Set())
-      await reload()
-    } catch (error) {
-      toast.show((error as Error).message, 'err')
-    } finally {
-      setDeleting(false)
-    }
+    if (!(await confirm({ title: '批量删除动态', message: `确定删除选中的 ${selected.size} 条动态？其点赞与评论会一并删除。`, danger: true }))) return
+    const ids = [...selected]
+    deleteWithUndo(ids, `${ids.length} 条动态`)
+    setSelected(new Set())
   }
 
   const dropOne = async (id: string) => {
     if (!(await confirm({ message: '确定删除这条动态？其点赞与评论会一并删除。', danger: true }))) return
-    try {
-      await deletePosts([id])
-      setSelected((prev) => {
-        const next = new Set(prev)
-        next.delete(id)
-        return next
-      })
-      setRows((prev) => prev.filter((row) => row.id !== id))
-      toast.show('已删除')
-    } catch (error) {
-      toast.show((error as Error).message, 'err')
-    }
+    deleteWithUndo([id], '这条动态')
   }
 
   const saveEdit = async (id: string) => {
@@ -173,13 +192,13 @@ export default function AdminFeed() {
         </div>
 
         <div className="grid grid-cols-1 gap-2 min-[420px]:grid-cols-2">
-          <label className="text-xs text-slate-500">
+          <label className="block text-xs text-slate-500">
             开始日期
-            <input type="date" className="input mt-1" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} />
+            <DateField className="mt-1" value={from} max={to || undefined} compact onChange={setFrom} />
           </label>
-          <label className="text-xs text-slate-500">
+          <label className="block text-xs text-slate-500">
             结束日期
-            <input type="date" className="input mt-1" value={to} min={from || undefined} max={todayStr()} onChange={(e) => setTo(e.target.value)} />
+            <DateField className="mt-1" value={to} min={from || undefined} max={todayStr()} compact onChange={setTo} />
           </label>
           <label className="text-xs text-slate-500">
             成员
@@ -240,8 +259,8 @@ export default function AdminFeed() {
               <button className="btn-ghost px-2 py-1 text-xs" onClick={toggleSelectAll}>
                 {pagedRows.length && pagedRows.every((row) => selected.has(row.id)) ? '取消全选本页' : '全选本页'}
               </button>
-              <button className="btn-ghost px-2 py-1 text-xs text-rose-500" disabled={!selected.size || deleting} onClick={() => void removeSelected()}>
-                {deleting ? '删除中…' : `🗑 删除选中(${selected.size})`}
+              <button className="btn-ghost px-2 py-1 text-xs text-rose-500" disabled={!selected.size} onClick={() => void removeSelected()}>
+                🗑 删除选中({selected.size})
               </button>
             </>
           )}

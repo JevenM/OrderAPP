@@ -47,6 +47,15 @@ export function fail(e: { message?: string } | null, tag: string): never {
 }
 
 
+/** 写入被行级权限拦下时：用户只看到友好提示，开发态额外给出排查线索 */
+function writeDeniedHint(tag: string): Error {
+  if (import.meta.env.DEV) {
+    console.error(`[${tag}] 没有写入任何行，检查登录态与 Supabase RLS 写入策略`)
+    return new Error(`${tag}失败：没有写入任何数据，检查 Supabase 表权限（RLS）是否开放写入`)
+  }
+  return new Error(`${tag}失败，暂时没能保存，请稍后再试`)
+}
+
 /** 给请求加超时，避免网络不通时一直卡在「保存中…」看不到反馈 */
 export function withTimeout<T>(p: PromiseLike<T>, ms: number, tag: string): Promise<T> {
   return new Promise<T>((resolve, reject) => {
@@ -76,10 +85,14 @@ function netHint(tag: string, e: unknown): Error {
   const raw = e instanceof Error ? e.message : String(e ?? '')
 
   if (!configured) {
-    return new Error(
-      `${tag}失败：还没有连上 Supabase。本地请复制 .env.example 为 .env，填好 VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY 后重启 npm run dev；` +
-        `部署好的站点要到仓库 Settings → Secrets 里配上同名变量并重新构建（Vite 的环境变量只在构建时注入）。`
-    )
+    if (import.meta.env.DEV) {
+      console.error('[Supabase] 未配置环境变量', raw)
+      return new Error(
+        `${tag}失败：还没有连上 Supabase。本地请复制 .env.example 为 .env，填好 VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY 后重启 npm run dev；` +
+          `部署好的站点要到仓库 Settings → Secrets 里配上同名变量并重新构建（Vite 的环境变量只在构建时注入）。`
+      )
+    }
+    return new Error(`${tag}失败：服务暂时不可用，请稍后再试`)
   }
   if (!navigator.onLine) return new Error(`${tag}失败：设备当前离线，连上网再试一次`)
 
@@ -165,7 +178,7 @@ export async function saveDish(dish: Partial<Dish> & { name: string }): Promise<
       '保存菜品'
     )
     if (error) fail(error, '保存菜品')
-    if (!data?.length) throw new Error('保存菜品失败：没有更新到任何数据，检查 Supabase 表权限（RLS）是否开放写入')
+    if (!data?.length) throw writeDeniedHint('保存菜品')
     return
   }
 
@@ -175,7 +188,7 @@ export async function saveDish(dish: Partial<Dish> & { name: string }): Promise<
     '保存菜品'
   )
   if (error) fail(error, '保存菜品')
-  if (!data?.length) throw new Error('保存菜品失败：没有写入任何数据，检查 Supabase 表权限（RLS）是否开放写入')
+  if (!data?.length) throw writeDeniedHint('保存菜品')
 }
 
 export async function removeDish(id: string): Promise<void> {
@@ -388,16 +401,14 @@ export async function uploadAvatar(file: File): Promise<string> {
   if (error) {
     const msg = error.message ?? ''
     if (/bucket.*not.*found|not found|does not exist/i.test(msg)) {
-      throw new Error(
-        `头像上传失败：还没有建立 "${AVATAR_BUCKET}" bucket。执行 supabase/migrations/0010_avatars.sql 会自动建好 bucket 和权限`
-      )
+      if (import.meta.env.DEV) console.error('[头像] 缺少 bucket', AVATAR_BUCKET, msg)
+      throw new Error('头像上传失败：图片服务还没准备好，请稍后再试')
     }
     if (/row-level security|policy|permission|unauthorized|403/i.test(msg)) {
-      throw new Error(
-        `头像上传失败：bucket 有了但没开写入权限。请执行 supabase/migrations/0010_avatars.sql（给 storage.objects 放开 anon 上传）`
-      )
+      if (import.meta.env.DEV) console.error('[头像] storage 写入权限不足', msg)
+      throw new Error('头像上传失败：暂时没有上传权限，请稍后再试')
     }
-    throw new Error(`头像上传失败：${msg}`)
+    throw new Error(import.meta.env.DEV ? `头像上传失败：${msg}` : '头像上传失败，请稍后再试')
   }
 
   return bucket.getPublicUrl(path).data.publicUrl
@@ -3793,16 +3804,14 @@ export async function uploadMealPhoto(file: File): Promise<UploadedPhoto> {
     const msg = error.message ?? ''
     // 分情况给提示，别再一律说「没建 bucket」
     if (/bucket.*not.*found|not found|does not exist/i.test(msg)) {
-      throw new Error(
-        `上传图片失败：Supabase 里找不到 bucket "${PHOTO_BUCKET}"。Storage → New bucket，名字必须完全一致并勾选 Public`
-      )
+      if (import.meta.env.DEV) console.error('[图片] 缺少 bucket', PHOTO_BUCKET, msg)
+      throw new Error('上传图片失败：图片服务还没准备好，请稍后再试')
     }
     if (/row-level security|policy|permission|unauthorized|403/i.test(msg)) {
-      throw new Error(
-        `上传图片失败：bucket 有了但没开写入权限。请执行 supabase/migrations/0007_meal_photos_policy.sql（给 storage.objects 放开 anon 上传）`
-      )
+      if (import.meta.env.DEV) console.error('[图片] storage 写入权限不足', msg)
+      throw new Error('上传图片失败：暂时没有上传权限，请稍后再试')
     }
-    throw new Error(`上传图片失败：${msg}`)
+    throw new Error(import.meta.env.DEV ? `上传图片失败：${msg}` : '上传图片失败，请稍后再试')
   }
 
   return { url: bucket.getPublicUrl(path).data.publicUrl, size, originalSize }
@@ -4783,7 +4792,7 @@ export async function saveDishRating(input: {
     '提交菜品评分'
   )
   if (error) fail(error, '提交菜品评分')
-  if (!data?.length) throw new Error('提交评分失败：没有写入任何数据，检查 Supabase 表权限（RLS）是否开放写入')
+  if (!data?.length) throw writeDeniedHint('提交评分')
 }
 
 /* ------------------------------ 常点榜取数（v2.2.0） ------------------------------

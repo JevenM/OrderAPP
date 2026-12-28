@@ -312,9 +312,20 @@ export default function DoodleBoard({
         icon="🎨"
         title="画布还没准备好"
         hint={
-          pair
-            ? `当前对方是 ${friendName}，若不是 TA 请检查好友绑定；也可能是 0054 迁移（couple_doodles 表）还没执行`
-            : '管理视角下无法作画：请切换到某个成员视角，并确认已和对方绑定'
+          pair ? (
+            <span className="space-y-1">
+              <span className="block">
+                当前对方是 {friendName}，若不是 TA 请检查好友绑定；画布准备中，请稍后刷新。
+              </span>
+              {import.meta.env.DEV && (
+                <span className="block text-2xs text-slate-400">
+                  开发提示：确认 0054 迁移（couple_doodles 表）已执行。
+                </span>
+              )}
+            </span>
+          ) : (
+            '管理视角下无法作画：请切换到某个成员视角，并确认已和对方绑定'
+          )
         }
       />
     )

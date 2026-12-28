@@ -1,14 +1,3 @@
-import { supabase } from './supabase'
-
-/** 发邮件给“我”（走 Supabase Edge Function + Resend；没配置时静默跳过） */
-export async function pushEmail(subject: string, html: string): Promise<void> {
-  try {
-    await supabase.functions.invoke('notify-email', { body: { subject, html } })
-  } catch {
-    // 推送失败不影响主流程
-  }
-}
-
 /** 后台页面弹浏览器/手机通知 */
 export function browserNotify(title: string, body: string): void {
   try {

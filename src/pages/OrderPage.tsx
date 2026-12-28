@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createDishRequest, createOrder, listDishes } from '../lib/db'
-import { pushEmail } from '../lib/notify'
 import { useRealtime } from '../lib/realtime'
 import Pager from '../components/Pager'
 import { Modal } from '../components/Modal'
@@ -22,7 +21,7 @@ const CART_PAGE_SIZE = 6
 
 export default function OrderPage() {
   const toast = useToast()
-  const { memberId, memberName } = useSession()
+  const { memberId } = useSession()
   const [dishes, setDishes] = useState<Dish[]>([])
   const [cart, setCart] = useState<Record<string, number>>({})
   const [slot, setSlot] = useState<MealSlot>('dinner')
@@ -175,18 +174,6 @@ export default function OrderPage() {
     try {
       const items = toItems()
       await createOrder({ items, meal_slot: slot, hope_time: hopeTime, note, member_id: memberId })
-      const slotLabel = SLOTS.find((s) => s.key === slot)?.label ?? ''
-      const who = memberName || '她'
-      const lines = items.map((i) => `${i.emoji} ${i.dish_name} ×${i.qty}`).join('<br/>')
-      await pushEmail(
-        `🔔 ${who}点了${slotLabel}：${items.map((i) => i.dish_name).join('、')}`,
-        `<div style="font-family:sans-serif;line-height:1.7">
-           <h3>${who}点了${slotLabel}</h3>
-           <p>${lines}</p>
-           <p>期望时间：${hopeTime || '随缘'}</p>
-           <p>备注：${note || '无'}</p>
-         </div>`
-      )
       // 菜单里没有的菜：同步提给他审核，通过后就会出现在菜单里
       const customNames = picked
         .filter(([key]) => key.startsWith(CUSTOM_PREFIX))

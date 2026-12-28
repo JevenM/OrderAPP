@@ -1,9 +1,12 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { verifyLogin } from '../lib/db'
+import { clearDedupeCache } from '../lib/net'
 import { supabase } from '../lib/supabase'
 import type { Gender, Role } from '../lib/types'
 
 const KEY = 'order-app-session-v2'
+/** 邀请码只留在当前标签页会话，不随登录态写进 localStorage 长期留存 */
+const CODE_KEY = 'order-app-session-code'
 /**
  * 最后一次操作的时间戳。单独存一个 key，不能并进 SessionState ——
  * 否则每记一次活动都要 setState，整棵组件树跟着重渲染。
@@ -105,7 +108,17 @@ async function ensureAuthSession(): Promise<void> {
 
   const { error } = await supabase.auth.signInAnonymously()
   if (error) {
-    throw new Error(`安全会话建立失败：${error.message}（请确认 Supabase 已开启 Anonymous Sign-Ins）`)
+    console.error('[登录] 安全会话建立失败', error.message)
+    throw new Error('安全会话建立失败，请稍后重试')
+  }
+}
+
+/** 邀请码只从 sessionStorage 读，兼容旧版 localStorage 会话里遗留的 code */
+function readSessionCode(): string {
+  try {
+    return sessionStorage.getItem(CODE_KEY) ?? ''
+  } catch {
+    return ''
   }
 }
 
@@ -115,8 +128,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       const raw = localStorage.getItem(KEY)
       if (!raw) return null
       const parsed = JSON.parse(raw) as SessionState
+      const merged = { ...parsed, code: readSessionCode() || parsed.code || '' }
       // 老版本没有 loginAt：补一个并写回，让位置采集有个稳定标识
-      return parsed.loginAt ? parsed : { ...parsed, loginAt: Date.now() }
+      return merged.loginAt ? merged : { ...merged, loginAt: Date.now() }
     } catch {
       return null
     }
@@ -139,12 +153,13 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
         const raw = localStorage.getItem(KEY)
         const cached = raw ? (JSON.parse(raw) as SessionState) : null
-        if (!cached?.code) {
+        const code = readSessionCode() || cached?.code || ''
+        if (!code) {
           setState(null)
           return
         }
         await ensureAuthSession()
-        const { error: bindError } = await supabase.rpc('bind_app_identity', { p_code: cached.code })
+        const { error: bindError } = await supabase.rpc('bind_app_identity', { p_code: code })
         if (bindError) throw bindError
       } catch {
         if (live) setState(null)
@@ -157,8 +172,15 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     // 存储可能因配额满 / Safari 隐私模式 / 系统禁用而抛错：
     // 会话存不进去不能影响登录和使用，失败时顺手清掉体积大的缓存兜底
     try {
-      if (state) localStorage.setItem(KEY, JSON.stringify(state))
-      else localStorage.removeItem(KEY)
+      if (state) {
+        const { code, ...rest } = state
+        localStorage.setItem(KEY, JSON.stringify(rest))
+        if (code) sessionStorage.setItem(CODE_KEY, code)
+        else sessionStorage.removeItem(CODE_KEY)
+      } else {
+        localStorage.removeItem(KEY)
+        sessionStorage.removeItem(CODE_KEY)
+      }
     } catch {
       try {
         for (let i = 0; i < localStorage.length; ) {
@@ -185,14 +207,18 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
     const verified = await verifyLogin(c)
     if (!verified) {
-      throw new Error('登录校验服务尚未部署：请先执行 supabase/migrations/0035_login_verify.sql')
+      console.error('[登录] verifyLogin RPC 不可用')
+      throw new Error('登录服务暂不可用，请稍后重试')
     }
     if (!verified.ok) return false
 
     // 数据库级隔离要求请求带 Supabase Auth JWT：登录时建立（或复用）匿名会话并绑定身份。
     await ensureAuthSession()
     const { error: bindError } = await supabase.rpc('bind_app_identity', { p_code: c })
-    if (bindError) throw new Error(`身份绑定失败：${bindError.message}（请确认已执行 0052 迁移）`)
+    if (bindError) {
+      console.error('[登录] 身份绑定失败', bindError.message)
+      throw new Error('登录校验失败，请稍后重试')
+    }
 
     if (verified.role === 'me') {
       setState({ code: '', role: 'me', memberId: null, memberName: '', memberAvatar: '', loginAt: Date.now() })
@@ -255,6 +281,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const logout = useCallback(() => {
     try {
       localStorage.removeItem(ACTIVITY_KEY)
+      localStorage.removeItem(KEY)
+      sessionStorage.removeItem(CODE_KEY)
+      for (const k of ['modules-seen-keys', 'modules-recent', 'login-attempt-state']) {
+        localStorage.removeItem(k)
+        sessionStorage.removeItem(k)
+      }
     } catch {
       // 存储不可用时忽略，退出登录本身不受影响
     }
@@ -270,8 +302,17 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         // Safari 隐私模式可能禁用 Storage；不影响退出登录
       }
     }
+    // 清掉请求去重缓存，避免上一位用户的响应在切换账号后被复用
+    clearDedupeCache()
     setState(null)
-    void supabase.auth.signOut()
+    void (async () => {
+      try {
+        await supabase.rpc('clear_app_impersonation')
+      } catch {
+        // 退出登录时清理模拟身份失败不影响本地登出
+      }
+      await supabase.auth.signOut().catch(() => {})
+    })()
   }, [])
 
   // 闲置自动退出：记住最后一次操作时间，超过 SESSION_IDLE_TIMEOUT 没动静就清掉登录态。

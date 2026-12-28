@@ -168,13 +168,13 @@ function Shell() {
 }
 
 const HEAD_BTN =
-  'inline-flex h-8 max-w-[8rem] items-center gap-1 rounded-lg border border-brand-200 bg-white px-2 text-xs text-brand-600 active:bg-brand-50'
+  'inline-flex h-10 max-w-[8rem] items-center gap-1 rounded-lg border border-brand-200 bg-white px-2 text-xs text-brand-600 active:bg-brand-50'
 /** 成员切换菜单：要放得下成员名字，宽一点 */
 const PANEL =
   'absolute right-0 top-full z-40 mt-1.5 max-h-[60vh] w-40 overflow-y-auto rounded-xl border border-slate-200 bg-white py-1 text-sm shadow-lg'
 /** 「更多」菜单：条目都是「个人资料 / 退出登录」这类四字短语，窄一点更清爽；超出时 truncate 兜底 */
 const PANEL_NARROW =
-  'absolute right-0 top-full z-40 mt-1.5 max-h-[60vh] w-28 min-w-fit overflow-y-auto rounded-xl border border-slate-200 bg-white py-1 text-sm shadow-lg'
+  'absolute right-0 top-full z-40 mt-1.5 max-h-[60vh] w-40 overflow-y-auto rounded-xl border border-slate-200 bg-white py-1 text-sm shadow-lg'
 
 function MenuItem({
   children,
@@ -215,6 +215,18 @@ function Layout() {
   const [themeOpen, setThemeOpen] = useState(false)
   /** 玻璃顶栏：0 = 未滚动（通透），1 = 已滚动（加深底色 + 顶部高光渐显） */
   const [glassProgress, setGlassProgress] = useState(0)
+  /** 全局离线横幅：与 pendingSync 的离线补传队列配合，给用户明确反馈 */
+  const [offline, setOffline] = useState(() => typeof navigator !== 'undefined' && !navigator.onLine)
+  useEffect(() => {
+    const on = () => setOffline(false)
+    const off = () => setOffline(true)
+    window.addEventListener('online', on)
+    window.addEventListener('offline', off)
+    return () => {
+      window.removeEventListener('online', on)
+      window.removeEventListener('offline', off)
+    }
+  }, [])
   useEffect(() => {
     let raf = 0
     const onScroll = () => {
@@ -456,7 +468,13 @@ function Layout() {
         </div>
       )}
 
-      {!configured && (
+      {offline && (
+        <div className="mx-4 mt-3 rounded-xl border border-warn-200 bg-warn-50 px-3 py-2 text-xs text-warn-700">
+          当前网络已断开，恢复联网后会自动补传待同步的操作。
+        </div>
+      )}
+
+      {import.meta.env.DEV && !configured && (
         <div className="m-4 rounded-xl border border-warn-200 bg-warn-50 p-3 text-xs text-warn-700">
           还没配置 Supabase：复制 <code>.env.example</code> 为 <code>.env</code> 填入 VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY 后重启。
         </div>

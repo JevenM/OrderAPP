@@ -24,6 +24,17 @@ export type ChangelogEntry = {
 
 /** 最新的排在最前面 */
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '2.7.8',
+    date: '2026-12-28',
+    title: '体验优化与安全加固',
+    items: [
+      // { kind: 'improve', text: '管理员端邀请码支持一键复制，删除动态提供 5 秒撤销窗口；统一弹窗提示与日期选择，按钮触控热区更大' },
+      { kind: 'improve', text: '高频轮询接入统一调度，后台自动暂停、回到前台补拉；断网时顶部给出提示' },
+      { kind: 'fix', text: '已移除邮件推送功能；错误提示改为更易懂的文案，技术细节仅在开发模式显示' },
+      { kind: 'improve', text: '收紧数据访问权限与登录校验，补充部署运维清单与提交前隐私扫描' },
+    ],
+  },
   // {
   //   version: '2.7.7',
   //   date: '2026-12-25',

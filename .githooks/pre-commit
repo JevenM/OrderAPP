@@ -1,0 +1,21 @@
+#!/bin/sh
+# 轻量提交前扫描：阻止误提交 .env、私钥、高权限密钥与整包备份。
+# 启用方式：git config core.hooksPath .githooks
+set -e
+
+staged=$(git diff --cached --name-only --diff-filter=ACM)
+[ -z "$staged" ] && exit 0
+
+for f in $staged; do
+  case "$f" in
+    .env.example) ;;
+    .env|.env.*|*.key|*.pem|*.p12|backup/*|dist/*)
+      echo "提交被拒绝：包含敏感文件或构建产物 -> $f" >&2
+      exit 1
+      ;;
+  esac
+  if git show ":$f" | LC_ALL=C grep -I -Eq 'sb_secret_[A-Za-z0-9_-]{16,}|sk-[A-Za-z0-9]{20,}|-----BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY-----'; then
+    echo "提交被拒绝：$f 中疑似存在密钥或私钥，请先移除" >&2
+    exit 1
+  fi
+done

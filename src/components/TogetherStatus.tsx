@@ -168,7 +168,12 @@ export default function TogetherStatus() {
       lastCoordsRef.current = { ...coords }
       void upsertTogetherLocation({ member_id: memberId, ...coords })
         .then(load)
-        .catch(() => toast.show('位置同步失败，请确认已应用数据库迁移', 'err'))
+        .catch(() =>
+          toast.show(
+            import.meta.env.DEV ? '位置同步失败，请确认已应用数据库迁移' : '位置同步失败，请稍后再试',
+            'err'
+          )
+        )
     }
     const id = navigator.geolocation.watchPosition(
       ({ coords }) => push({ latitude: coords.latitude, longitude: coords.longitude, accuracy: coords.accuracy }),

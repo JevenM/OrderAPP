@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent as RPointerEvent } from 'react'
 import { fetchCoupleSnakeBest, submitCoupleSnakeBest } from '../lib/db'
 import { sfx } from '../lib/sfx'
+import { scheduleSync } from '../lib/net'
 import { useJoystick } from './game/useJoystick'
 
 /* ============================== 贪食蛇大作战（单机） ==============================
@@ -176,11 +177,10 @@ export default function SnakeBattle({ myId, friendId, friendName }: { myId: stri
     }
   }, [myId, friendId])
 
-  // 挂载即拉一次 + 每 15 秒轮询：对方破纪录后这边自动跟上（realtime 是回合制基建，这里轮询足够）
+  // 挂载即拉一次 + 每 15 秒轮询：对方破纪录后这边自动跟上（接入统一调度，后台暂停）
   useEffect(() => {
     void loadCoupleBoard()
-    const timer = window.setInterval(() => void loadCoupleBoard(), 15000)
-    return () => window.clearInterval(timer)
+    return scheduleSync('snake-couple-best', 15_000, () => void loadCoupleBoard())
   }, [loadCoupleBoard])
 
   skinRef.current = skinIdx

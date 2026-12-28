@@ -222,7 +222,16 @@ export default function LocationTrackPage({ embedded = false, partnerName }: Pro
         <EmptyState
           icon="⚙️"
           title="地图暂不可用"
-          hint="地图密钥未就绪；请确认 src/lib/amap.ts 的 Key 已填写、高德控制台域名白名单包含当前部署域名，然后重新构建"
+          hint={
+            <span className="space-y-1">
+              <span className="block">地图暂时无法加载，请稍后再试。</span>
+              {import.meta.env.DEV && (
+                <span className="block text-2xs text-slate-400">
+                  开发提示：确认 src/lib/amap.ts 的 Key 已填写、高德控制台域名白名单包含当前部署域名，然后重新构建。
+                </span>
+              )}
+            </span>
+          }
         />
       ) : (
         <section className="card space-y-2">

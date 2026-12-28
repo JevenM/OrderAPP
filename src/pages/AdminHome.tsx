@@ -1,4 +1,8 @@
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { isAmapKeyConfigured } from '../lib/amap'
+import { listAllFriendships, listAllPairLocationSettings } from '../lib/db'
+import { useMembers } from '../store/members'
 
 type AdminLink = { to: string; emoji: string; title: string; desc: string; badge?: string }
 
@@ -38,13 +42,55 @@ function LinkCard({ link }: { link: AdminLink }) {
   )
 }
 
-/** 管理员总览：所有管理入口一处集结，按「日常运营 / 互动空间」分组 */
+/** 管理员总览：初始化检查清单 + 所有管理入口按「日常运营 / 互动空间」分组 */
 export default function AdminHome() {
+  const { members } = useMembers()
+  const [pairs, setPairs] = useState(0)
+  const [visibilityReady, setVisibilityReady] = useState(false)
+
+  useEffect(() => {
+    let live = true
+    void Promise.all([listAllFriendships(), listAllPairLocationSettings()])
+      .then(([relations, settings]) => {
+        if (!live) return
+        setPairs(relations.filter((r) => r.status === 'accepted').length)
+        setVisibilityReady(settings.some((s) => s.a_sees_b || s.b_sees_a))
+      })
+      .catch(() => {
+        // 总览只读检查，失败时保持未完成提示，不阻断进入各管理页
+      })
+    return () => { live = false }
+  }, [])
+
+  const checks = [
+    { label: '创建成员并记下邀请码', done: members.length > 0, to: '/admin/members' },
+    { label: '把两位成员绑定为情侣', done: pairs > 0, to: '/admin/friendships' },
+    { label: '配置位置轨迹可见方向（可选）', done: visibilityReady, to: '/admin/location-visibility' },
+    { label: '地图密钥就绪（位置轨迹需要）', done: isAmapKeyConfigured(), to: '' },
+  ]
+  const remaining = checks.filter((c) => !c.done)
+
   return (
     <div className="space-y-4">
-      <section className="card space-y-1">
+      <section className="card space-y-2">
         <h2 className="font-semibold">🗂 管理总览</h2>
         <p className="text-xs text-slate-400">所有管理功能都在这里，点卡片进入对应模块。</p>
+        {remaining.length === 0 ? (
+          <p className="rounded-xl bg-emerald-50 px-3 py-2 text-xs text-emerald-700">✅ 基础配置已完成</p>
+        ) : (
+          <ul className="space-y-1.5">
+            {remaining.map((c) => (
+              <li key={c.label} className="flex items-center justify-between gap-2 rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-800">
+                <span className="min-w-0">○ {c.label}</span>
+                {c.to && (
+                  <Link to={c.to} className="shrink-0 font-medium text-brand-600 underline">
+                    去设置
+                  </Link>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
       </section>
 
       <section className="card space-y-3">

@@ -3,7 +3,7 @@
 给两个人（或「我 + 多个她」）用的小应用：
 
 - **她**：点菜下单（菜单选菜 / 自定义菜名、选餐次、期望时间、备注）＋ 记录每天一日三餐（自动发饭圈）
-- **我**：后台实时收到订单（红点 + 通知 + 邮件），接单、看三餐记录、管菜单、管成员、审核她申请的新菜
+- **我**：后台实时收到订单（红点 + 铃铛通知），接单、看三餐记录、管菜单、管成员、审核她申请的新菜
 - **饭圈**：她记录三餐后自动发带图动态；支持点赞 / 评论；**她与她之间互相不可见**，我能看到所有人的动态
 - **头像**：顶部点自己的头像就能从相册换图（自动压缩上传），饭圈动态里也会显示；我还能在「成员」页帮每个她设置
 
@@ -24,7 +24,6 @@
 | **GitHub Actions** | 推送代码后自动构建 | 免费额度足够 |
 | **GitHub Pages** | 静态托管，对外访问地址 | 免费 |
 | **Supabase** | Postgres 数据库 + Realtime 实时订阅 + Storage 照片 + Edge Functions | 免费额度足够两人用 |
-| **Resend** | 邮件推送 | 免费 3000 封/月 |
 | **微信开发者工具** | ❌ 不用。已评估过小程序方案，**决定维持现有 PWA 方案** | — |
 
 > 关于小程序：曾调研过做成微信小程序，可行且能 0 元，但要走**个人主体注册 + ICP 备案 + 提审**，且通知会从 Web Push 退化成「一次性订阅消息」、Supabase 需改用 `wx.request` 重写。**结论：不划算，维持现状。**
@@ -99,6 +98,9 @@ npm run dev
 | --- | --- |
 | `npm run dev` | 本地开发服务器（5173 端口） |
 | `npm run typecheck` | 只做 TypeScript 类型检查（不打包） |
+| `npm run lint` | ESLint 静态检查 |
+| `npm run test` | Vitest 单元测试 |
+| `npm run gen:types` | 由线上 Supabase 生成类型（需本地 `.env` 配 `SUPABASE_PROJECT_ID`） |
 | `npm run build` | **先跑类型检查再打包**，产物在 `dist/` |
 | `npm run preview` | 预览打包产物 |
 
@@ -135,7 +137,7 @@ npm run dev -- --host
 - **Table Editor**：直接看/改 `dishes / orders / order_items / meals / members` 表
 - **SQL Editor**：跑查询和迁移脚本
 - 页面报「加载菜单失败」「提交订单失败」时，优先去 SQL Editor 确认迁移脚本是否已执行、表是否存在
-`https://supabase.com/dashboard/project/vbyjdfcfventelmjcufc/storage/files`
+`https://supabase.com/dashboard/project/<你的 Supabase 项目 ref>/storage/files`
 执行sql文件的时候打不开页面，可以使用右上角的AI，把内容复制到AI中，然后让他来执行
 
 
@@ -169,8 +171,7 @@ git push
 
 > 仓库 → **Actions** → 左侧 **Deploy to GitHub Pages** → 右上角 **Run workflow** → 分支选 `master` → Run
 
-> 已删除旧的 `.github/workflows/static.yml`：它监听 `master` 却把整个源码仓库直接传到 Pages（不做构建），
-> 会和 deploy.yml 抢着发布同一页。现在只有 deploy.yml 一个工作流，监听分支也是 `master`。
+> `.github/` 刻意不纳入版本控制，换机或迁移仓库时需按 `docs/deployment.md` 恢复 `deploy.yml` 与 `scheduled-tasks.yml`（含每日 cron 模板与 Secrets 清单）。
 
 ### 等它变绿
 
@@ -232,17 +233,18 @@ Supabase 控制台 → **SQL Editor**，按顺序执行：
 | `supabase/migrations/0015_couple_sync.sql` | 建互动事件与同步抉择表并加入 Realtime，支持每道题提交自定义文字答案 | **启用互动空间时执行；已部署旧版时需重新执行以更新答案约束** |
 | `supabase/migrations/0016_feed_notifications.sql` | 建饭圈通知表、未读查询策略并加入 Realtime | **启用饭圈通知时必须执行** |
 | `supabase/migrations/0017_couple_quiz_history.sql、0018_backfill_couple_quiz_history.sql` | 保存同步抉择每次答题历史，并为当前会话关联历史记录 | **启用答题历史和管理员导出时必须执行** |
+| `0019`–`0060` | 互动模块、位置轨迹与同在检测、订单与积分玩法、权限审计与加固 | 按编号顺序执行；`0048` 有两个文件（`0048_pair_ownership_backfill.sql` 先、`0048_user_activity.sql` 后）；`0052` 需先开启 Anonymous Sign-Ins，执行后所有用户需重新用邀请码登录一次；`0057` 修复同在检测双方读位置，`0058` 通知查重 RPC，`0059` 修复定时任务 `clear_together_session` 类型，`0060` 订单单步推进守卫；`0061` 起为历史 RLS 收敛迁移 |
 
 > 多成员功能上线前产生的历史订单/三餐，`member_id` 为 NULL，后台显示为「未归属」，数据不丢。
-> 新功能迁移请按编号顺序执行；重复执行幂等脚本不会影响已有数据。
+> 新功能迁移请按编号顺序执行；重复执行幂等脚本不会影响已有数据。0019 之后的迁移摘要与注意事项见 `docs/deployment.md` 第 4 节。
 
 照片上传（可选）：Storage → New bucket，名 `meal-photos`，**Public**。不建也不影响其它功能。
 
 > ⚠️ 只建 bucket **还不够**：Supabase 的「Public」只代表图片能被公开读取，**上传仍然受 `storage.objects` 的 RLS 限制**。
-> 建完 bucket 后**必须再执行 `supabase/migrations/0007_meal_photos_policy.sql`**（放开 anon 的 insert/update/delete），
+> 建完 bucket 后**必须再执行 `supabase/migrations/0007_meal_photos_policy.sql`**（初期放开 anon 写入；后续 `0061+` 收敛迁移会改为基于身份的写入策略），
 > 否则会报 `new row violates row-level security policy`。脚本最后有一条自检查询，看到 `public = true` 就说明配好了。
 >
-> 其它排查点：bucket 名必须一字不差 `meal-photos`；`Allowed MIME types` 留空或包含 `image/*`；单张图不要超过 10MB。
+> 其它排查点：bucket 名必须一字不差 `meal-photos`；`Allowed MIME types` 留空或包含 `image/*`；单张图原始上限 50MB，建议让浏览器自动压缩后再传。
 
 ### 照片自动压缩
 
@@ -259,20 +261,13 @@ Supabase 控制台 → **SQL Editor**，按顺序执行：
 
 ---
 
-## 六、开启邮件推送（可选，推荐）
+## 六、通知方式
 
-下单 / 提交三餐时调用 Supabase Edge Function，通过 [Resend](https://resend.com) 给你发邮件。
+应用使用站内铃铛通知与浏览器通知：下单、订单进度、三餐报告、位置轨迹等事件会写入 `feed_notifications`，顶栏红点提示，点击可直接跳转对应页面；离线期间的通知在下次打开时补看。
 
-```bash
-supabase login
-supabase link --project-ref <你的 project-ref>      # Supabase → Settings → General
-supabase secrets set RESEND_API_KEY=re_xxxxxx
-supabase secrets set NOTIFY_EMAIL=你的邮箱@example.com
-supabase secrets set RESEND_FROM="点菜小屋 <onboarding@resend.dev>"
-supabase functions deploy notify-email --no-verify-jwt
-```
+如需浏览器桌面通知，点后台右上角「🔔 通知」授权；iOS Safari 需先「添加到主屏幕」再打开（iOS 16.4+ 支持）。
 
-没配也不会报错，只是不发邮件（前端静默跳过）。
+每日定时任务由 `docs/deployment.md` 中的 `scheduled-tasks.yml` 触发，负责三餐周期报告与同在会话过期清理，无需额外邮件服务。
 
 ---
 
@@ -301,7 +296,7 @@ supabase functions deploy notify-email --no-verify-jwt
 | 点菜 | 她 | 按分类浏览/搜索菜单，`+/-` 选数量，选餐次（早/午/晚/加餐），填期望时间和备注，一键下单；下方看最近订单状态 |
 | ↳ **想吃的菜** | 她 | 菜单里没有的菜，可在输入框直接写菜名加入购物车，与菜单菜混着一起下单；提交后同步发给他审核，通过即进菜单 |
 | 三餐 | 她 | 选日期 → 早/午/晚/加餐 四张卡片，「吃了 / 吃得少 / 没吃」+ 内容备注 + 上传照片；**提交后自动发一条带图动态到饭圈**（同一天同一餐次只发一条，重复填会更新） |
-| 订单 | 我 | 实时收订单（红点 + 通知 + 邮件），「接单 / 做好了 / 取消」，按状态筛选；标记「做好了」会自动把这顿同步成她的就餐记录 |
+| 订单 | 我 | 实时收订单（红点 + 铃铛通知），「接单 / 做好了 / 取消」，按状态筛选；标记「做好了」会自动把这顿同步成她的就餐记录 |
 | 饮食 | 我 | 按日期看她的一日三餐，同一餐次按成员分条展示；可**修改 / 删除**任意一条记录；底部最近 7 天概览 |
 | 菜单 | 我 | 新增/编辑/删除/上下架菜品（名称、emoji 分组选择、分类含奶茶/饮品、描述、价格、排序）；顶部审核她申请的新菜（收进菜单 / 婉拒），Tab 带红点 |
 | 成员 | 我 | 新增多个「她」（各自昵称 + 独立邀请码），可改名 / 改码 / 删除；**每人单独设置「她看到我叫」**（专属称呼，留空用统一昵称）；顶部下拉切换查看对象；最上面可改**我的昵称**（统一昵称） |
@@ -325,7 +320,7 @@ supabase functions deploy notify-email --no-verify-jwt
 - 针对性回复怎么用：我点评论右边的「**回复**」→ 输入框上方出现「🔒 正在回复 某某，只有她能看到」→ 发的内容
   只有那个 members 记录里的人能收到，别的她连这条评论都看不到。点「取消」就变回公开评论。
 - 回复目标默认取**被回复那条评论的主人**；如果那条评论是我自己发的，就取**这条动态的主人**。
-- 规则实现在 `src/lib/db.ts` 的 `listPosts`（前端过滤），数据库层面不区分（anon key 不知道是谁登录）。
+- 规则实现在 `src/lib/db/core.ts` 的 `listPosts`（前端过滤），数据库层面随 0052 起的 RLS 收敛逐步按情侣对隔离。
 
 ---
 
@@ -342,9 +337,9 @@ src/
   pages/AdminMeals.tsx    我：按日期看三餐（可改可删）
   pages/AdminDishes.tsx   我：菜单管理
   pages/AdminMembers.tsx  我：成员管理（多个她）
-  lib/db.ts               所有数据库读写
-  lib/supabase.ts         Supabase 客户端 + INVITE_CODE / ADMIN_CODE / APP_TITLE
-  lib/notify.ts           邮件 / 浏览器通知 / 提示音
+  lib/db/                 分域数据库读写（core / location / play / points）
+  lib/supabase.ts         Supabase 客户端 + 匿名会话探测
+  lib/notify.ts           浏览器通知 / 提示音
   lib/realtime.ts         实时订阅封装（WebSocket 连不上自动降级轮询）
   lib/types.ts            类型与常量（SLOTS、状态字典）
   lib/changelog.ts        更新日志数据 + 已读记录（localStorage）
@@ -362,8 +357,12 @@ supabase/
   migrations/0004_dish_requests.sql  她申请的新菜 + 审核
   migrations/0005_feed.sql      饭圈：posts / post_likes / post_comments
   migrations/0006_settings.sql  app_settings（我的昵称）
-  functions/notify-email/       邮件推送 Edge Function
-.github/workflows/deploy.yml    GitHub Pages 自动部署
+  functions/scheduled-tasks/    每日定时任务 Edge Function
+
+docs/deployment.md       脱敏部署与运维清单（.github 不入库时的恢复模板）
+CHANGELOG.md             更新日志静态导出（源数据见 src/lib/changelog.ts）
+LICENSE                  MIT 许可
+.githooks/pre-commit     提交前密钥与隐私扫描（git config core.hooksPath .githooks）
 ```
 
 ---
@@ -392,7 +391,7 @@ supabase/
 点「知道啦」关掉后就记住了，**后续无更新不会再弹**，直到下一次发版。
 
 - 已读记录存在 **localStorage 的 `order-app-changelog-seen-v1`**，按登录身份（我 / 每个她）分别记录。
-- 顶栏「**日志**」按钮可随时手动回看全部历史更新。
+- 顶栏「**日志**」按钮可随时手动回看全部历史更新；仓库根目录的 `CHANGELOG.md` 是同一份数据的静态导出，便于版本追溯。
 - 想重新看一遍弹窗：清掉上面那个 localStorage key 再刷新。
 
 ### 发版时要做的唯一一件事
@@ -434,10 +433,10 @@ export const CHANGELOG: ChangelogEntry[] = [
 | **图片上传成功但显示不出来** | bucket 不是 Public，或 `Allowed MIME types` 把该类型排除了 |
 | **照片压缩后有点糊 / 想更清晰** | 上传统一压到 20KB：调大 `src/lib/image.ts` 的 `TARGET_PHOTO_BYTES`（如 `50 * 1024`）和 `MAX_EDGE` 重新部署 |
 | **登录报「校验邀请码失败：TypeError: Failed to fetch」** | 请求根本没到 Supabase：① 项目被暂停（Supabase 控制台 Restore）② `VITE_SUPABASE_URL` 写错/少了 `https://` ③ 部署站点没配 Secret 或改完 Secret 没重新构建 ④ VPN / 代理 / 插件拦截。登录页点「**网络自检**」会给出具体结论 |
-| **输入用户名能进、点她的邀请码却连不上** | 管理口令是本地比对不走网络，邀请码要查 `members` 表；本地检查 `.env`，线上检查 Secrets 是否真的注入（见上一条） |
+| **输入用户名能进、点她的邀请码却连不上** | 两者都走 `login_verify` RPC 校验，邀请码还要查 `members` 表；本地检查 `.env`，线上检查 Secrets 是否真的注入（见上一条） |
 | **头像上传失败 / 提示找不到 bucket** | 执行 `supabase/migrations/0010_avatars.sql`（自动建 `avatars` bucket + 放开 anon 读写），不需要手动建 bucket |
 | **toast 显示「3.2MB → 3.2MB」没变小** | 浏览器不支持 canvas 压缩，走了原图兜底；换 Chrome / Safari 新版 |
-| **控制台一直刷 `WebSocket ... ERR_CONNECTION_RESET`** | Supabase Realtime 的 ws 被网络拦截，**不影响功能**：`lib/realtime.ts` 会自动降级为 10 秒轮询刷新 |
+| **控制台一直刷 `WebSocket ... ERR_CONNECTION_RESET`** | Supabase Realtime 的 ws 被网络拦截，**不影响功能**：`lib/realtime.ts` 会自动降级为 30 秒轮询刷新（活动场景会临时加快） |
 | **连不上 Supabase / 一直弹错误 toast** | 检查 `.env`（本地）或 Secrets（线上）两个 Supabase 值；免费项目 **7 天不用会暂停**，去控制台手动恢复 |
 | **手机蜂窝网登不进、电脑/热点却正常** | 网络对 `supabase.co`（及 `*.workers.dev`）不可达（DNS 污染 / IPv6 回程问题），按「**十二**」配 Cloudflare Worker 代理解决 |
 | **刷新后 404** | 已用 Hash 路由（`#/order`），正常不会出现 |
@@ -571,19 +570,4 @@ curl -i -X OPTIONS "https://supa.yourdomain.com/rest/v1/app_settings" ^
 
 ##### 好友功能
 
-1. 入口屏蔽
-在 src/App.tsx 中设置了总开关：
-
-```ts
-/** 好友功能开关：暂时屏蔽入口，后续需要时设为 true 即可一键恢复 */
-export const ENABLE_FRIENDS = false
-```
-普通用户界面：底部导航栏的「好友」Tab（👭 好友）已隐藏，回到原有的 3 个 Tab（点菜、三餐、饭圈）。
-管理员界面：顶部右上角「更多 ⋯」下拉菜单中的「好友」选项已隐藏。
-页面路由：/friends 路由已受控禁用，不会被意外访问。
-2. 后续恢复方式
-所有好友核心代码、组件和逻辑均完整保留。若未来需要重新打开好友入口，只需将 src/App.tsx 中的：
-```ts
-export const ENABLE_FRIENDS = true
-```
-改为 true 即可立刻全量恢复。
+好友与情侣功能已启用：`src/App.tsx` 中 `ENABLE_FRIENDS = true`。如需临时屏蔽入口，把它改为 `false` 即可，核心代码与逻辑均保留。

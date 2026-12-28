@@ -144,8 +144,9 @@ export default function Login() {
 
         {!configured && (
           <p className="whitespace-pre-line rounded-xl bg-warn-50 p-2 text-2xs leading-relaxed text-warn-700">
-            还没连上 Supabase：复制 .env.example 为 .env 并填入 VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY 后重启 npm run
-            dev。
+            {import.meta.env.DEV
+              ? '还没连上 Supabase：复制 .env.example 为 .env 并填入 VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY 后重启 npm run dev。'
+              : '服务暂时不可用，请稍后再试。'}
           </p>
         )}
       </div>

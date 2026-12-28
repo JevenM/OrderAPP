@@ -123,6 +123,17 @@ export default function AdminMembers() {
     }
   }
 
+  const copyCode = async (text: string) => {
+    const value = text.trim()
+    if (!value) return toast.show('邀请码不能为空', 'err')
+    try {
+      await navigator.clipboard.writeText(value)
+      toast.show('邀请码已复制，发给她吧')
+    } catch {
+      toast.show('复制失败，请长按邀请码手动复制', 'err')
+    }
+  }
+
   const del = async (m: Member) => {
     if (!(await confirm(`删除「${m.name}」？她的邀请码会立即失效（历史订单和记录仍会保留）。`))) return
     try {
@@ -197,8 +208,11 @@ export default function AdminMembers() {
             value={code}
             onChange={(e) => setCode(e.target.value)}
           />
-          <button className="btn-soft whitespace-nowrap text-xs" onClick={() => setCode(randomCode())}>
+          <button className="btn-soft h-10 whitespace-nowrap text-xs" onClick={() => setCode(randomCode())}>
             换一个
+          </button>
+          <button className="btn-soft h-10 whitespace-nowrap text-xs" onClick={() => void copyCode(code)}>
+            复制
           </button>
         </div>
         <button className="btn-primary w-full" disabled={busy} onClick={add}>
@@ -235,6 +249,13 @@ export default function AdminMembers() {
               value={val(m).code}
               onChange={(e) => setDraft((d) => ({ ...d, [m.id]: { ...val(m), code: e.target.value } }))}
             />
+            <button
+              className="btn-soft h-10 shrink-0 text-xs"
+              onClick={() => void copyCode(val(m).code)}
+              title="复制邀请码"
+            >
+              复制
+            </button>
           </div>
           <div>
             <label className="mb-1 block text-[11px] text-slate-400">
@@ -278,11 +299,11 @@ export default function AdminMembers() {
             </div>
           </div>
           <div className="flex items-center justify-between gap-2">
-            <button className="text-xs text-slate-400" onClick={() => del(m)}>
+            <button className="min-h-10 px-2 text-xs text-slate-400" onClick={() => del(m)}>
               删除
             </button>
             {dirty(m) ? (
-              <button className="btn-primary text-xs" onClick={() => save(m)}>
+              <button className="btn-primary min-h-10 text-xs" onClick={() => save(m)}>
                 保存修改
               </button>
             ) : (

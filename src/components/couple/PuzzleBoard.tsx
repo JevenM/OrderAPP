@@ -101,7 +101,13 @@ export default function PuzzleBoard({
         me: memberId,
         photoUrl: shot.url,
       })
-      if (!next) toast.show('开新局失败：可能还没执行 0054 迁移（couple_puzzles 表），或对方刚换过图', 'err')
+      if (!next)
+        toast.show(
+          import.meta.env.DEV
+            ? '开新局失败：可能还没执行 0054 迁移（couple_puzzles 表），或对方刚换过图'
+            : '开新局没成功，可能对方刚换过图，请稍后再试',
+          'err'
+        )
       else toast.show('新拼图开好了，轮到你放第一块')
       await load(true)
     } catch (e) {

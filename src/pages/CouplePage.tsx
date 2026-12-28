@@ -5,7 +5,7 @@ import { useToast } from '../components/Toast'
 import Pager from '../components/Pager'
 import DateField from '../components/DateField'
 import { PageFallback, SkeletonList } from '../components/States'
-import { Modal } from '../components/Modal'
+import { Modal, useConfirm } from '../components/Modal'
 import CoupleModuleGrid from '../components/couple/CoupleModuleGrid'
 import WarmthCard from '../components/couple/WarmthCard'
 import {
@@ -185,6 +185,7 @@ import {
   type LoveTreeHistory,
 } from '../lib/loveTree'
 import { useRealtime } from '../lib/realtime'
+import { scheduleSync } from '../lib/net'
 import { SLOT_LABEL, type Meal, type MealSlot } from '../lib/types'
 import { COUPLE_MODULE_KEYS, markModuleSeen, type ModuleKey } from '../lib/modules'
 import { recentModules } from '../lib/recentModules'
@@ -1332,6 +1333,7 @@ function MealCheck({ label, list }: { label: string; list: Meal[] }) {
 
 export default function CouplePage() {
   const toast = useToast()
+  const confirm = useConfirm()
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
   const noticeQuizId = searchParams.get('quiz')
@@ -1357,8 +1359,7 @@ export default function CouplePage() {
   useEffect(() => {
     if (!memberId) return
     markActive(memberId)
-    const timer = window.setInterval(() => markActive(memberId), 30_000)
-    return () => window.clearInterval(timer)
+    return scheduleSync('couple-presence', 30_000, () => markActive(memberId))
   }, [memberId])
 
   const channelKey = useMemo(
@@ -3606,7 +3607,7 @@ export default function CouplePage() {
   /** 重新设置棋盘：销毁本局（数据库与本地都不再保留），之后可重新开一局 */
   const endBoardGame = async () => {
     if (!boardGame || !memberId || !friendId) return
-    if (!window.confirm('是否结束？\n本局将被销毁（数据库和本地不再保留这局数据），确认后可以重新设置棋盘再开一局。')) return
+    if (!(await confirm('是否结束？\n本局将被销毁（数据库和本地不再保留这局数据），确认后可以重新设置棋盘再开一局。'))) return
     setBoardSaving(true)
     try {
       await deleteCoupleBoardGame(memberId, friendId)
@@ -3785,13 +3786,11 @@ export default function CouplePage() {
     activeModule === 'wufu' && wufuGame !== null && wufuGame.state.winner === null && wufuGame.state.turn !== myWufuIndex
   useEffect(() => {
     if (!awaitingBoardPeer && !awaitingMinesPeer && !awaitingWufuPeer) return
-    const timer = window.setInterval(() => {
-      if (document.visibilityState !== 'visible') return
+    return scheduleSync('couple-awaiting-peer', 5_000, () => {
       if (awaitingBoardPeer) void reloadBoard()
       if (awaitingMinesPeer) void reloadMines()
       if (awaitingWufuPeer) void reloadWufu()
-    }, 2000)
-    return () => window.clearInterval(timer)
+    })
   }, [awaitingBoardPeer, awaitingMinesPeer, awaitingWufuPeer, reloadBoard, reloadMines, reloadWufu])
 
   /* ------------------------------ 扫雷操作 ------------------------------ */
@@ -3917,7 +3916,7 @@ export default function CouplePage() {
   /** 结束本局扫雷：销毁数据库与本地数据，之后可重新开一局 */
   const endMinesGame = async () => {
     if (!minesGame || !memberId || !friendId) return
-    if (!window.confirm('是否结束？\n本局扫雷将被销毁（数据库和本地不再保留这局数据），确认后可以重新开一局。')) return
+    if (!(await confirm('是否结束？\n本局扫雷将被销毁（数据库和本地不再保留这局数据），确认后可以重新开一局。'))) return
     setMinesSaving(true)
     try {
       await deleteCoupleMines(memberId, friendId)
@@ -4213,7 +4212,7 @@ export default function CouplePage() {
 
   const surrenderGomoku = async () => {
     if (!gomokuState || gomokuState.winner !== null || !memberId || !friendId || gomokuSaving) return
-    if (!window.confirm('确定投降并保存本局五子棋历史吗？')) return
+    if (!(await confirm('确定投降并保存本局五子棋历史吗？'))) return
     const surrenderWinnerIndex = (1 - myGomokuIndex) as 0 | 1
     const next: CoupleGomokuState = {
       ...gomokuState,
@@ -4244,7 +4243,7 @@ export default function CouplePage() {
   /** 胜局归档后收尾：删除当前棋局，回到「开始新棋局」入口（历史已在获胜/投降时写入） */
   const finishGomoku = async () => {
     if (!memberId || !friendId || gomokuSaving) return
-    if (!window.confirm('结束并清理当前棋盘？本局结果已保存在历史里。')) return
+    if (!(await confirm('结束并清理当前棋盘？本局结果已保存在历史里。'))) return
     setGomokuSaving(true)
     try {
       await deleteCoupleGomoku(memberId, friendId)
@@ -4537,7 +4536,7 @@ export default function CouplePage() {
   /** 手动结束本局：先把整局过程归档一条历史，再销毁当前对局（筹码未耗尽也可以收局） */
   const endDiceGame = async () => {
     if (!diceState || !memberId || !friendId || diceSaving) return
-    if (!window.confirm('结束本局并把整局过程归档到历史？之后可以重新开局。')) return
+    if (!(await confirm('结束本局并把整局过程归档到历史？之后可以重新开局。'))) return
     setDiceSaving(true)
     try {
       const finalState: CoupleDiceState = {
@@ -4601,7 +4600,7 @@ export default function CouplePage() {
   }
 
   const removeCountdown = async (id: string) => {
-    if (!window.confirm('确定删除这个重要日吗？')) return
+    if (!(await confirm('确定删除这个重要日吗？'))) return
     await saveCountdownItems((countdownGame?.state.items ?? []).filter((item) => item.id !== id))
   }
 
@@ -4771,7 +4770,7 @@ export default function CouplePage() {
   /** 结束本局摆方：销毁数据库与本地数据，之后可重新开一局 */
   const endWufuGame = async () => {
     if (!wufuGame || !memberId || !friendId) return
-    if (!window.confirm('是否结束？\n本局摆方将被销毁（数据库和本地不再保留这局数据），确认后可以重新开一局。')) return
+    if (!(await confirm('是否结束？\n本局摆方将被销毁（数据库和本地不再保留这局数据），确认后可以重新开一局。'))) return
     setWufuSaving(true)
     try {
       await deleteCoupleWufu(memberId, friendId)
@@ -4789,7 +4788,7 @@ export default function CouplePage() {
   const surrenderWufuGame = async () => {
     if (!wufuState || !wufuGame || !memberId || !friendId || wufuSaving) return
     if (wufuState.winner !== null) return toast.show('本局已有结果，无需再投降～')
-    if (!window.confirm('🏳️ 认输后本局会保存进「摆方对局历史」并结束棋局，确定要投降吗？')) return
+    if (!(await confirm('🏳️ 认输后本局会保存进「摆方对局历史」并结束棋局，确定要投降吗？'))) return
     setWufuSaving(true)
     try {
       const state: CoupleWufuState = {

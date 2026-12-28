@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState } from 'react'
 import { useToast } from '../components/Toast'
-import { ALL_MODULE_KEYS, isModuleNew, MODULE_GROUPS, modulesOfGroup, type ModuleKey } from '../lib/modules'
+import { ALL_MODULE_KEYS, isModuleNew, MODULE_DEFS, MODULE_GROUPS, modulesOfGroup, type ModuleKey } from '../lib/modules'
 import { useMembers } from '../store/members'
 import { useModuleFlags } from '../store/moduleFlags'
 
@@ -12,9 +12,12 @@ export default function AdminModuleFlags() {
 
   /** '' = 编辑全局默认；其他值 = 编辑该成员的单独配置 */
   const [scope, setScope] = useState('')
+  const [query, setQuery] = useState('')
   const [busy, setBusy] = useState<ModuleKey | null>(null)
+  const [batchBusy, setBatchBusy] = useState(false)
 
   const isMemberScope = scope !== ''
+  const anyBusy = batchBusy || busy !== null
 
   const enabledOf = useCallback(
     (key: ModuleKey): boolean => {
@@ -65,15 +68,46 @@ export default function AdminModuleFlags() {
   }
 
   const setGroupAll = async (keys: ModuleKey[], nextEnabled: boolean) => {
-    setBusy(keys[0])
+    setBatchBusy(true)
     try {
-      for (const key of keys) await save(key, nextEnabled, isMemberScope ? scope : null)
+      await Promise.all(keys.map((key) => save(key, nextEnabled, isMemberScope ? scope : null)))
       toast.show(nextEnabled ? '该分组已全部开放' : '该分组已全部关闭')
     } catch (error) {
       toast.show((error as Error).message, 'err')
     } finally {
-      setBusy(null)
+      setBatchBusy(false)
     }
+  }
+
+  const setAll = async (nextEnabled: boolean) => {
+    setBatchBusy(true)
+    try {
+      await Promise.all(ALL_MODULE_KEYS.map((key) => save(key, nextEnabled, isMemberScope ? scope : null)))
+      toast.show(nextEnabled ? '全部模块已开放' : '全部模块已隐藏')
+    } catch (error) {
+      toast.show((error as Error).message, 'err')
+    } finally {
+      setBatchBusy(false)
+    }
+  }
+
+  const restoreAllForMember = async () => {
+    setBatchBusy(true)
+    try {
+      await Promise.all(ALL_MODULE_KEYS.filter(hasOwnFlag).map((key) => clearForMember(key, scope)))
+      toast.show('已全部恢复跟随全局')
+    } catch (error) {
+      toast.show((error as Error).message, 'err')
+    } finally {
+      setBatchBusy(false)
+    }
+  }
+
+  const matches = (key: ModuleKey) => {
+    const q = query.trim().toLowerCase()
+    if (!q) return true
+    const def = MODULE_DEFS.find((d) => d.key === key)
+    return `${def?.title ?? ''} ${def?.desc ?? ''} ${key}`.toLowerCase().includes(q)
   }
 
   return (
@@ -101,15 +135,39 @@ export default function AdminModuleFlags() {
           </select>
         </label>
 
+        <label className="block text-xs text-slate-500">
+          搜索模块
+          <input
+            className="input mt-1"
+            value={query}
+            placeholder="输入模块名称或说明"
+            onChange={(e) => setQuery(e.target.value)}
+          />
+        </label>
+
         <div className="flex flex-wrap items-center gap-2">
           <span className={`chip ${disabledCount ? 'border-rose-200 bg-rose-50 text-rose-600' : 'border-emerald-200 bg-emerald-50 text-emerald-600'}`}>
             {isMemberScope
               ? `${members.find((m) => m.id === scope)?.name ?? '该成员'}：已关闭 ${disabledCount} 个`
               : `全局：已关闭 ${disabledCount} 个`}
           </span>
-          <button className="btn-ghost px-2 py-1 text-xs" disabled={loading} onClick={() => void reload()}>
+          <button className="btn-ghost px-3 py-1.5 text-xs" disabled={loading} onClick={() => void reload()}>
             {loading ? '加载中…' : '刷新'}
           </button>
+        </div>
+
+        <div className="flex flex-wrap gap-2">
+          <button className="btn-ghost px-3 py-1.5 text-xs" disabled={anyBusy} onClick={() => void setAll(true)}>
+            {batchBusy ? '保存中…' : isMemberScope ? '全部开放' : '一键全开'}
+          </button>
+          <button className="btn-ghost px-3 py-1.5 text-xs" disabled={anyBusy} onClick={() => void setAll(false)}>
+            {batchBusy ? '保存中…' : isMemberScope ? '全部隐藏' : '一键全关'}
+          </button>
+          {isMemberScope && (
+            <button className="btn-ghost px-3 py-1.5 text-xs" disabled={anyBusy} onClick={() => void restoreAllForMember()}>
+              全部恢复跟随全局
+            </button>
+          )}
         </div>
 
         {isMemberScope && (
@@ -120,7 +178,8 @@ export default function AdminModuleFlags() {
       </section>
 
       {MODULE_GROUPS.map((group) => {
-        const defs = modulesOfGroup(group.key)
+        const defs = modulesOfGroup(group.key).filter((d) => matches(d.key))
+        if (!defs.length) return null
         const keys = defs.map((d) => d.key)
         return (
           <section key={group.key} className="card space-y-3">
@@ -130,10 +189,10 @@ export default function AdminModuleFlags() {
                 <p className="mt-0.5 break-words text-[11px] text-slate-400">{group.hint}</p>
               </div>
               <div className="flex shrink-0 gap-2">
-                <button className="btn-ghost px-2 py-1 text-[11px]" disabled={busy !== null} onClick={() => void setGroupAll(keys, true)}>
+                <button className="btn-ghost px-3 py-1.5 text-xs" disabled={anyBusy} onClick={() => void setGroupAll(keys, true)}>
                   全开
                 </button>
-                <button className="btn-ghost px-2 py-1 text-[11px]" disabled={busy !== null} onClick={() => void setGroupAll(keys, false)}>
+                <button className="btn-ghost px-3 py-1.5 text-xs" disabled={anyBusy} onClick={() => void setGroupAll(keys, false)}>
                   全关
                 </button>
               </div>
@@ -161,16 +220,16 @@ export default function AdminModuleFlags() {
                       <div className="mt-0.5 break-words text-[11px] text-slate-400">{def.desc}</div>
                     </div>
                     {isMemberScope && hasOwnFlag(def.key) && (
-                      <button className="btn-ghost shrink-0 px-2 py-1 text-[11px]" disabled={busy !== null} onClick={() => void resetOne(def.key)}>
+                      <button className="btn-ghost shrink-0 px-3 py-1.5 text-xs" disabled={anyBusy} onClick={() => void resetOne(def.key)}>
                         恢复跟随
                       </button>
                     )}
-                    <label className="flex shrink-0 cursor-pointer items-center gap-1.5 text-xs">
+                    <label className="flex min-h-[40px] shrink-0 cursor-pointer items-center gap-1.5 py-1 text-xs">
                       <input
                         type="checkbox"
-                        className="h-4 w-4 accent-brand-500"
+                        className="h-5 w-5 accent-brand-500"
                         checked={on}
-                        disabled={busy === def.key}
+                        disabled={anyBusy}
                         onChange={(e) => void toggle(def.key, e.target.checked)}
                       />
                       <span className={on ? 'text-emerald-600' : 'text-slate-400'}>{on ? '可用' : '已隐藏'}</span>

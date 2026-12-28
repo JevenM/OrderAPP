@@ -1,11 +1,13 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 
 type ToastKind = 'ok' | 'err'
-type ToastValue = { show: (msg: string, kind?: ToastKind) => void }
-type ToastItem = { id: number; text: string; kind: ToastKind }
+type ToastAction = { label: string; onClick: () => void }
+type ToastValue = { show: (msg: string, kind?: ToastKind, action?: ToastAction) => void }
+type ToastItem = { id: number; text: string; kind: ToastKind; action?: ToastAction }
 
 const ToastContext = createContext<ToastValue>({ show: () => {} })
 const TOAST_MS = 2600
+const UNDO_TOAST_MS = 5000
 const MAX_VISIBLE = 3
 
 export function ToastProvider({ children }: { children: ReactNode }) {
@@ -13,16 +15,20 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const nextId = useRef(1)
   const timers = useRef<number[]>([])
 
-  const show = useCallback((text: string, kind: ToastKind = 'ok') => {
+  const dismiss = useCallback((id: number) => {
+    setItems((prev) => prev.filter((t) => t.id !== id))
+  }, [])
+
+  const show = useCallback((text: string, kind: ToastKind = 'ok', action?: ToastAction) => {
     const id = nextId.current++
     // 队列化：并发提示各自独立、按 id 精确移除，不会互相覆盖或提前消失
-    setItems((prev) => [...prev, { id, text, kind }].slice(-MAX_VISIBLE))
+    setItems((prev) => [...prev, { id, text, kind, action }].slice(-MAX_VISIBLE))
     const timer = window.setTimeout(() => {
-      setItems((prev) => prev.filter((t) => t.id !== id))
+      dismiss(id)
       timers.current = timers.current.filter((t) => t !== timer)
-    }, TOAST_MS)
+    }, action ? UNDO_TOAST_MS : TOAST_MS)
     timers.current.push(timer)
-  }, [])
+  }, [dismiss])
 
   useEffect(
     () => () => {
@@ -42,11 +48,23 @@ export function ToastProvider({ children }: { children: ReactNode }) {
           <div
             key={item.id}
             role="status"
-            className={`animate-fade-down max-w-full rounded-xl px-4 py-2 text-center text-sm text-white shadow-lg ${
+            className={`animate-fade-down pointer-events-auto flex max-w-full items-center gap-3 rounded-xl px-4 py-2 text-center text-sm text-white shadow-lg ${
               item.kind === 'ok' ? 'bg-ok-600' : 'bg-danger-600'
             }`}
           >
-            {item.text}
+            <span>{item.text}</span>
+            {item.action && (
+              <button
+                type="button"
+                className="shrink-0 rounded-lg bg-white/20 px-2.5 py-1 text-xs font-semibold text-white hover:bg-white/30"
+                onClick={() => {
+                  dismiss(item.id)
+                  item.action?.onClick()
+                }}
+              >
+                {item.action.label}
+              </button>
+            )}
           </div>
         ))}
       </div>

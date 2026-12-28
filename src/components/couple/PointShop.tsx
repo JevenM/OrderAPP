@@ -243,7 +243,16 @@ export default function PointShop({
       <EmptyState
         icon="🏪"
         title="小卖部还没开门"
-        hint="请在 Supabase 执行 0054 迁移（couple_points 等表），再刷新这一页"
+        hint={
+          <span className="space-y-1">
+            <span className="block">小卖部正在准备中，请稍后刷新这一页。</span>
+            {import.meta.env.DEV && (
+              <span className="block text-2xs text-slate-400">
+                开发提示：请在 Supabase 执行 0054 迁移（couple_points 等表），再刷新。
+              </span>
+            )}
+          </span>
+        }
       />
     )
   }

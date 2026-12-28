@@ -2,6 +2,8 @@ import { Component, type ErrorInfo, type ReactNode } from 'react'
 
 interface Props {
   children: ReactNode
+  /** 可选上报钩子：默认只写控制台，未来接免费日志服务时即插即用 */
+  reportError?: (error: Error, info: ErrorInfo) => void
 }
 
 interface State {
@@ -21,6 +23,7 @@ export default class ErrorBoundary extends Component<Props, State> {
 
   componentDidCatch(error: Error, info: ErrorInfo) {
     console.error('[ErrorBoundary] 页面渲染异常', error, info.componentStack)
+    this.props.reportError?.(error, info)
   }
 
   render() {

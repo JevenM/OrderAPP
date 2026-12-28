@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { listMealsRange, publishMealPost, uploadMealPhoto, upsertMeal } from '../lib/db'
 import { sizeText } from '../lib/image'
-import { pushEmail } from '../lib/notify'
 import { prettyDay, shiftDay, todayStr, weekdayCn } from '../lib/date'
 import { useToast } from '../components/Toast'
 import BlurImage from '../components/BlurImage'
@@ -16,7 +15,7 @@ const emptyForm = (): Form => ({ status: 'eaten', content: '', note: '', photo_u
 
 export default function MealLogPage() {
   const toast = useToast()
-  const { memberId, memberName } = useSession()
+  const { memberId } = useSession()
   const [day, setDay] = useState(todayStr())
   const [records, setRecords] = useState<Meal[]>([])
   const [forms, setForms] = useState<Record<string, Form>>({})
@@ -66,19 +65,8 @@ export default function MealLogPage() {
     setSaving(slot)
     try {
       await upsertMeal({ day, slot, ...f, member_id: memberId })
-      const label = SLOTS.find((s) => s.key === slot)!.label
-      const who = memberName || '她'
-      await pushEmail(
-        `🍚 ${who}记录了${label}：${f.content || MEAL_STATUS[f.status].label}`,
-        `<div style="font-family:sans-serif;line-height:1.7">
-           <h3>${day} ${label}</h3>
-           <p>${MEAL_STATUS[f.status].emoji} ${MEAL_STATUS[f.status].label}</p>
-           <p>${f.content || '（没写内容）'}</p>
-           ${f.note ? `<p>备注：${f.note}</p>` : ''}
-           ${f.photo_url ? `<p><img src="${f.photo_url}" width="240"/></p>` : ''}
-         </div>`
-      )
       // 自动同步一条动态到饭圈（带照片），同一天同一餐次只发一条
+      const label = SLOTS.find((s) => s.key === slot)!.label
       const post = `${MEAL_STATUS[f.status].emoji} ${label}：${f.content || MEAL_STATUS[f.status].label}${
         f.note ? `\n${f.note}` : ''
       }`

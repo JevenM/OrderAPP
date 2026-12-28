@@ -301,7 +301,10 @@ export async function redeemPointOrder(input: {
   const cost = Math.round(input.cost)
   const title = input.title.trim().slice(0, 40)
   if (!a || !b || a === b) return { ok: false, wallet, message: '还没有绑定另一半' }
-  if (!wallet.updated_at) return { ok: false, wallet, message: '积分表还没建好（请在 Supabase 执行 0054 迁移）' }
+  if (!wallet.updated_at) {
+    if (import.meta.env.DEV) console.error('[积分] couple_points 表不可用，请检查 0054 迁移')
+    return { ok: false, wallet, message: '小卖部还没准备好，请稍后再试' }
+  }
   if (!title) return { ok: false, wallet, message: '先写一个想兑换的名字' }
   if (!canRedeem(wallet.balance, cost)) return { ok: false, wallet, message: `积分还不够，还差 ${cost - wallet.balance} 分` }
 

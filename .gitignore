@@ -2,8 +2,12 @@ node_modules
 dist
 dist-ssr
 .env
-.env.local
+.env.*
+!.env.example
 *.local
+*.key
+*.pem
+*.p12
 .DS_Store
 .vscode/*
 !.vscode/extensions.json

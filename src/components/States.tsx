@@ -13,7 +13,7 @@ export function EmptyState({
 }: {
   icon?: string
   title?: string
-  hint?: string
+  hint?: ReactNode
   action?: ReactNode
   compact?: boolean
 }) {

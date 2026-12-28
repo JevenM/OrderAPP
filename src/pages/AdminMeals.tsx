@@ -7,6 +7,7 @@ import { useUnread } from '../store/unread'
 import { useMembers } from '../store/members'
 import { useSession } from '../store/session'
 import { useToast } from '../components/Toast'
+import DateField from '../components/DateField'
 import { useConfirm } from '../components/Modal'
 import { MEAL_STATUS, SLOTS, type Meal, type MealSlot, type MealStatus } from '../lib/types'
 
@@ -164,13 +165,7 @@ export default function AdminMeals() {
           <div className="text-[11px] text-slate-400">
             {day} {weekdayCn(day)}
           </div>
-          <input
-            type="date"
-            className="mt-1 rounded-lg border border-slate-200 px-2 py-0.5 text-[11px] text-slate-500"
-            value={day}
-            max={todayStr()}
-            onChange={(e) => setDay(e.target.value)}
-          />
+          <DateField className="mt-1" value={day} max={todayStr()} compact floating onChange={setDay} />
         </div>
         <button
           className="btn-ghost px-3"

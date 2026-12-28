@@ -17,6 +17,7 @@ import { POLL, useRealtime } from '../lib/realtime'
 import { flushPendingSync, onPendingSyncFlushed, queuePendingProgress, queuePendingScore } from '../lib/pendingSync'
 import { setSfxEnabled, sfx, sfxEnabled, subscribeSfx } from '../lib/sfx'
 import GameLeaderboard from './GameLeaderboard'
+import { useToast } from './Toast'
 
 /**
  * 星尘 2048：传统 2048 的星空配色改版，纯单机。
@@ -242,6 +243,7 @@ interface Props {
 }
 
 export default function Star2048({ myId, friendId, names }: Props) {
+  const toast = useToast()
   const [initial] = useState(() => loadSaved())
   const [phase, setPhase] = useState<'setup' | 'playing'>(initial ? 'playing' : 'setup')
   const [size, setSize] = useState(initial?.size ?? 4)
@@ -350,7 +352,6 @@ export default function Star2048({ myId, friendId, names }: Props) {
         playsReadyRef.current = true
       })
     // 只在挂载时恢复一次
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [myId, friendId])
 
   /** 拉今天的加时申请；对方确认 / 拒绝后 realtime 会推过来 */
@@ -489,7 +490,7 @@ export default function Star2048({ myId, friendId, names }: Props) {
     if (!passPanel || !myId || !friendId) return
     const answer = passAnswer.trim()
     if (!answer) {
-      alert('先写下你的真心话答案吧～')
+      toast.show('先写下你的真心话答案吧～', 'err')
       return
     }
     setPassBusy(true)
@@ -513,7 +514,7 @@ export default function Star2048({ myId, friendId, names }: Props) {
       setPassAnswer('')
     } catch (error) {
       console.warn('提交真心话加时失败', error)
-      alert((error as Error).message || '提交失败，稍后再试')
+      toast.show((error as Error).message || '提交失败，稍后再试', 'err')
     } finally {
       setPassBusy(false)
     }
@@ -717,7 +718,7 @@ export default function Star2048({ myId, friendId, names }: Props) {
       setSavedTip(true)
       window.setTimeout(() => setSavedTip(false), 2000)
     } catch {
-      alert('生成图片失败，请重试')
+      toast.show('生成图片失败，请重试', 'err')
     } finally {
       setSharing(false)
     }

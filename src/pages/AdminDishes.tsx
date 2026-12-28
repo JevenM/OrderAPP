@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { listDishRequests, listDishes, removeDish, resolveDishRequest, saveDish } from '../lib/db'
 import { useToast } from '../components/Toast'
+import { useConfirm } from '../components/Modal'
 import { useRealtime } from '../lib/realtime'
 import { timeCn } from '../lib/date'
 import { useMembers } from '../store/members'
@@ -186,8 +187,10 @@ export default function AdminDishes() {
     }
   }
 
+  const confirm = useConfirm()
+
   const del = async (d: Dish) => {
-    if (!confirm(`删除「${d.name}」？`)) return
+    if (!(await confirm(`删除「${d.name}」？`))) return
     try {
       await removeDish(d.id)
       toast.show('已删除')

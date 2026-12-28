@@ -118,6 +118,16 @@ body {
   .btn-sm {
     @apply rounded-lg px-3 py-1.5 text-xs;
   }
+  /* 触屏设备：管理端列表里的小按钮也保证至少 40px 高，减少误触 */
+  @media (pointer: coarse) {
+    .btn-ghost,
+    .btn-soft,
+    .btn-primary,
+    .btn-danger,
+    .btn-danger-soft {
+      min-height: 40px;
+    }
+  }
   /* 圆形图标按钮：购物车加减等，保证 36px 视觉 + 易点 */
   .btn-icon {
     @apply inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white text-base font-semibold text-brand-600 shadow-sm ring-1 ring-slate-200 transition active:scale-90 disabled:opacity-40;

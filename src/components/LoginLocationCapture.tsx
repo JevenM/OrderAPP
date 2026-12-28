@@ -6,6 +6,7 @@ import {
   isValidCoordinate,
   localDateOf,
 } from '../lib/loginLocation'
+import { scheduleSync } from '../lib/net'
 import { useFriends } from '../store/friends'
 import { useLocationSettings } from '../store/locationSettings'
 import { useSession } from '../store/session'
@@ -36,12 +37,8 @@ export default function LoginLocationCapture() {
     const check = () => {
       if (Date.now() - lastAtRef.current >= LOGIN_LOCATION_INTERVAL_MS) setCaptureTick((t) => t + 1)
     }
-    const timer = window.setInterval(check, 30_000)
-    document.addEventListener('visibilitychange', check)
-    return () => {
-      window.clearInterval(timer)
-      document.removeEventListener('visibilitychange', check)
-    }
+    // 接入统一调度：后台自动暂停，回到前台立即补一次检查
+    return scheduleSync('login-location-check', 30_000, check)
   }, [])
 
   useEffect(() => {
