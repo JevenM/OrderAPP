@@ -148,7 +148,7 @@ export default function Login() {
               checked={remember}
               onChange={(e) => setRemember(e.target.checked)}
             />
-            记住此设备（闲置退出后免输邀请码，只保留安全会话不存明文邀请码）
+            记住此设备（闲置退出后免输）
           </label>
         </div>
 

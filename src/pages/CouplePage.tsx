@@ -136,8 +136,10 @@ import {
   themeOf,
   tierOf,
   type ScratchPlayChoice,
+  type ScratchTheme,
   type ScratchThemeId,
 } from '../lib/scratchThemes'
+import ScratchDrawAnimation from '../components/ScratchDrawAnimation'
 import { trackModule } from '../lib/activity'
 import { setSfxEnabled, sfxEnabled, subscribeSfx } from '../lib/sfx'
 import { todayStr } from '../lib/date'
@@ -1559,6 +1561,8 @@ export default function CouplePage() {
    *  - 只影响下一张新票 */
   const [scratchTheme, setScratchTheme] = useState<ScratchThemeId>(() => readScratchTheme())
   const [scratchPlay, setScratchPlay] = useState<ScratchPlayChoice>(() => readScratchPlay())
+  /** 抽卡动画状态：出票成功后短暂展示扇形展牌与 3D 翻牌，不参与任何结果计算 */
+  const [scratchDrawAnim, setScratchDrawAnim] = useState<{ theme: ScratchTheme; ticketNo: string } | null>(null)
   const [scratchSfxOn, setScratchSfxOn] = useState(sfxEnabled)
   /* 刮刮乐每日门禁：三餐打卡 → 真心话作答 → 才能抽卡 / 刮开 */
   const [scratchGateReady, setScratchGateReady] = useState(false)
@@ -4725,6 +4729,7 @@ export default function CouplePage() {
       await upsertCoupleScratch(memberId, friendId, state)
       const [a, b] = orderedPair(memberId, friendId)
       setScratchGame({ member_a: a, member_b: b, state, updated_at: at })
+      setScratchDrawAnim({ theme, ticketNo: card.ticket_no || makeTicketNo(theme, new Date(at)) })
       toast.show(`🎫「${theme.name}」出票啦，${rule}（目标 ${targetSymbol ?? lucky}），开刮！`)
     } catch (error) {
       toast.show((error as Error).message, 'err')
@@ -7074,7 +7079,7 @@ export default function CouplePage() {
                 <div>
                   <h3 className="font-semibold">🎫 情侣刮刮乐</h3>
                   <p className="mt-1 text-xs text-slate-400">
-                    多种玩法；按票面规则兑奖，全刮开整票揭晓。
+                    多种玩法，全刮开整票揭晓。
                   </p>
                 </div>
                 <button
@@ -7089,7 +7094,7 @@ export default function CouplePage() {
 
               {!scratchUnlocked && (
                 <p className="rounded-xl bg-amber-50 px-3 py-2 text-[11px] leading-relaxed text-amber-700 dark:bg-amber-500/10">
-                  🔒 今日首次刮卡：先完成自己的三餐打卡，再回答一道真心话，之后就能抽卡刮开；今天已经刮开过则不再检查。
+                  🔒 今日首次刮卡：先完成三餐打卡，再回答真心话，即可抽卡；今天已刮过则不再检查。
                 </p>
               )}
 
@@ -7151,7 +7156,7 @@ export default function CouplePage() {
                     className={`chip ${scratchPlay === 'random' ? 'border-rose-300 bg-rose-50 text-rose-600' : ''}`}
                     onClick={() => chooseScratchPlay('random')}
                   >
-                    🎲 随机玩法
+                    🎲 随机
                   </button>
                   {SCRATCH_PLAYS.map((p) => (
                     <button
@@ -7228,7 +7233,7 @@ export default function CouplePage() {
                         disabled={drewToday || scratchSaving || !ready}
                         onClick={() => void drawScratchCard()}
                       >
-                        {drewToday ? '🎫 明天再来' : `🎫 抽明天的「${themeOf(scratchTheme).name}」`}
+                        {drewToday ? '🎫 明天再来' : `🎫 抽一张「${themeOf(scratchTheme).name}」`}
                       </button>
                     ) : (
                       <p className="text-center text-[10px] text-slate-400">
@@ -8153,6 +8158,14 @@ export default function CouplePage() {
           </div>
         </div>
       )}
+
+      {/* 刮刮乐 · 抽卡动画（Portal 挂 body，不参与出票/概率/门禁逻辑） */}
+      <ScratchDrawAnimation
+        open={!!scratchDrawAnim}
+        theme={scratchDrawAnim?.theme ?? themeOf(scratchTheme)}
+        ticketNo={scratchDrawAnim?.ticketNo}
+        onDone={() => setScratchDrawAnim(null)}
+      />
     </div>
   )
 }

@@ -5,6 +5,8 @@ import {
   SCRATCH_PLAYS,
   SCRATCH_PLAY_RULES,
   SCRATCH_POOL,
+  SCRATCH_SUM_TARGET_MAX,
+  SCRATCH_SUM_TARGET_MIN,
   SCRATCH_SYMBOLS,
   drawScratchCells,
   oddsOf,
@@ -85,8 +87,8 @@ describe('刮刮乐玩法', () => {
       expect(draw.cells.filter((c) => !c.win).every((c) => c.n <= draw.lucky)).toBe(true)
     } else {
       expect(wins.reduce((sum, c) => sum + c.n, 0)).toBe(draw.lucky)
-      // 非中奖格都大于目标和，任何包含它们的组合都不会再凑出目标和
-      expect(draw.cells.filter((c) => !c.win).every((c) => c.n > draw.lucky)).toBe(true)
+      // 所有数字都严格小于目标和，且只有这一组三数能凑出目标和
+      expect(draw.cells.every((c) => c.n < draw.lucky)).toBe(true)
     }
   })
 
@@ -111,6 +113,21 @@ describe('刮刮乐玩法', () => {
     expect(ruleOf({})).toBe(SCRATCH_PLAY_RULES['match-number'])
     expect(ruleOf({ play: 'symbol-three' })).toBe(SCRATCH_PLAY_RULES['symbol-three'])
     expect(ruleOf({ play: 'sum', rule: '自定义规则和' })).toBe('自定义规则和')
+  })
+
+  it('相加凑数的每个数字都严格小于目标和，且目标和不会小于任何已刮开的数字', () => {
+    for (let i = 0; i < 300; i++) {
+      const draw = drawScratchCells(null, 'sum')
+      expect(draw.lucky).toBeGreaterThanOrEqual(SCRATCH_SUM_TARGET_MIN)
+      expect(draw.lucky).toBeLessThanOrEqual(SCRATCH_SUM_TARGET_MAX)
+      expect(draw.cells.every((c) => c.n >= 1 && c.n < draw.lucky)).toBe(true)
+      if (draw.tier === 'none') {
+        expect(draw.cells.some((c) => c.win)).toBe(false)
+        expect(draw.cells.every((c) => c.n > Math.floor(draw.lucky / 2))).toBe(true)
+      } else {
+        expect(draw.cells.filter((c) => c.win).reduce((s, c) => s + c.n, 0)).toBe(draw.lucky)
+      }
+    }
   })
 
   it('随机批量出票时格子始终符合所选玩法规则', () => {

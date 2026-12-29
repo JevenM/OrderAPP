@@ -55,6 +55,14 @@ const PAPER_TEXTURE_STYLE = {
   backgroundPosition: '0 0, 0 0, 1px 2px, 0 0',
 }
 
+/** hex → rgba：纸牌与刮开的格面带透明度，看起来像印在底图上而不是一块白底 */
+const withAlpha = (hex: string, alpha: number): string => {
+  const m = /^#([0-9a-fA-F]{6})$/.exec(hex.trim())
+  if (!m) return hex
+  const v = parseInt(m[1], 16)
+  return `rgba(${(v >> 16) & 255}, ${(v >> 8) & 255}, ${v & 255}, ${alpha})`
+}
+
 /* ------------------------------ 银粉涂层 ------------------------------ */
 
 /**
@@ -502,12 +510,76 @@ export default function ScratchTicket({
   // 只在多格模式用：老票（单格涂层）没有 cells，直接读会炸
   const openCount = multi && revealed ? cells!.length : openSet.size
 
+  // 底图的中央留白刮奖窗；刮奖格只落在窗内，四周装饰花边完整露出，不遮盖、不压边
+  const win = theme.window ?? { left: 20, right: 20, top: 27, bottom: 27 }
+  const windowStyle = {
+    left: `${win.left + 2}%`,
+    right: `${win.right + 2}%`,
+    top: `${win.top + 2}%`,
+    bottom: `${win.bottom + 2}%`,
+  }
+  // 上下纸牌：带透明度并轻微模糊，隐约透出底图颜色，不抢刮奖区的视觉焦点
+  const plaqueStyle = {
+    background: withAlpha(theme.panel, 0.55),
+    color: theme.panelInk,
+    backdropFilter: 'blur(3px)',
+    WebkitBackdropFilter: 'blur(3px)',
+    boxShadow: 'inset 0 0 0 1px rgba(255,255,255,0.34), 0 4px 14px rgba(0,0,0,0.14)',
+  }
+  // 刮开后格面透明：号码与文字看起来印在底图上；格框用票面墨色低透明度描边
+  const cellBorder = `inset 0 0 0 1px ${withAlpha(theme.panelInk, 0.26)}`
+
   return (
-    <div
-      className="relative flex aspect-[3/4] flex-col overflow-hidden rounded-2xl shadow-[0_12px_28px_-14px_rgba(15,23,42,0.55)] ring-1 ring-black/10"
-      style={{ background: theme.fallback }}
-    >
-      {/* 背景图：放进 public/scratch-themes/ 后把路径填到主题配置里即可。
+    <div className="mx-auto w-full max-w-[360px] space-y-2">
+      {/* 票头 + 玩法目标合并成一张纸牌：首行是印章/主题/编号，第二行是目标标签 / 数值 / 规则 */}
+      <div className="space-y-1.5 rounded-xl px-3 py-2" style={plaqueStyle}>
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2">
+            <span
+              className="grid h-8 w-8 shrink-0 place-items-center rounded-md text-sm font-black shadow-sm"
+              style={{ color: theme.sealInk, background: theme.accent }}
+            >
+              {theme.seal}
+            </span>
+            <div className="min-w-0">
+              <div className="truncate text-sm font-black leading-tight tracking-wide">
+                {theme.name}
+                {zodiac ? ` · ${zodiac}` : ''}
+              </div>
+              <div className="truncate text-[9px] leading-tight opacity-70">{theme.slogan}</div>
+            </div>
+          </div>
+          <div className="shrink-0 text-right">
+            <div className="text-[8px] leading-none opacity-70">彩票编号</div>
+            <div className="mt-0.5 font-mono text-[9px] leading-none tabular-nums tracking-tight">
+              {ticketNo}
+            </div>
+          </div>
+        </div>
+
+        {multi && (
+          <div className="flex items-center gap-2 border-t border-black/10 pt-1.5">
+            <span className="shrink-0 text-[10px] font-semibold opacity-80">{targetLabel}</span>
+            <span
+              className={`grid shrink-0 place-items-center rounded-full px-1 text-sm font-black shadow-sm ${symbolPlay ? 'h-7' : 'h-6'}`}
+              style={{ color: theme.sealInk, background: theme.accent }}
+            >
+              {targetValue}
+            </span>
+            {/* 规则与目标同一行，靠右对齐；过长时截断并可悬浮看全文 */}
+            <span className="ml-auto min-w-0 truncate text-right text-[9px] leading-snug opacity-70" title={playRule}>
+              {playRule}
+            </span>
+          </div>
+        )}
+      </div>
+
+      {/* 票面：底图 2:3 同比例不裁切，中央大留白全部留给刮奖区 */}
+      <div
+        className="relative aspect-[2/3] w-full overflow-hidden rounded-2xl shadow-[0_12px_28px_-14px_rgba(15,23,42,0.55)] ring-1 ring-black/10"
+        style={{ background: theme.fallback }}
+      >
+      {/* 背景图：2:3 与卡片同比例，object-cover 不裁切中央留白窗；
           图加载失败时隐藏 img，露出容器的主题渐变兜底，不会留下破图图标 */}
       {theme.image && (
         <img
@@ -535,195 +607,129 @@ export default function ScratchTicket({
       )}
 
       {/* 纸质纤维 + 印刷网点 + 压痕裁切边：让票面不像纯色块 */}
-      <div className="absolute inset-0 opacity-80" aria-hidden style={PAPER_TEXTURE_STYLE} />
+      <div className="absolute inset-0 opacity-70" aria-hidden style={PAPER_TEXTURE_STYLE} />
       <div className="st-paper-edge absolute inset-0" aria-hidden />
-      <div
-        className="absolute inset-0"
-        aria-hidden
-        style={{ background: 'radial-gradient(120% 80% at 50% -10%, rgba(255,255,255,0.28), transparent 60%)' }}
-      />
 
-      {/* 票面固定 3:4（接近背景图的 2:3），内容竖向分布：票头在上、刮奖区居中、票尾在下 */}
-      <div className="relative flex flex-1 flex-col p-3">
-        {/* 票头：印章 + 主题名 + 彩票编号 */}
-        <div className="flex items-start justify-between gap-2">
-          <div className="flex min-w-0 items-center gap-2">
-            <span
-              className="grid h-8 w-8 shrink-0 place-items-center rounded-md text-sm font-black shadow-sm"
-              style={{ color: theme.sealInk, background: theme.accent }}
-            >
-              {theme.seal}
-            </span>
-            <div className="min-w-0">
-              <div className="truncate text-base font-black leading-tight tracking-wide" style={{ color: theme.ink }}>
-                {theme.name}
-                {zodiac ? ` · ${zodiac}` : ''}
-              </div>
-              <div className="truncate text-[10px] leading-tight" style={{ color: theme.inkSoft }}>
-                {theme.slogan}
-              </div>
-            </div>
-          </div>
-          <div className="shrink-0 text-right">
-            <div className="text-[9px] leading-none" style={{ color: theme.inkSoft }}>
-              彩票编号
-            </div>
-            <div
-              className="mt-0.5 font-mono text-[9px] leading-none tabular-nums tracking-tight"
-              style={{ color: theme.accent }}
-            >
-              {ticketNo}
-            </div>
-          </div>
-        </div>
+      {/* 刮奖区：精确落在底图中央大留白窗内，3×3 格子均分，涂层内缩 3px 不压格框 */}
+      <div className="absolute flex items-center justify-center" style={windowStyle}>
+        {multi ? (
+          <div className="grid h-full w-full grid-cols-3 grid-rows-3 gap-1.5">
+            {cells!.map((cell, i) => {
+              const open = isOpen(i)
+              return (
+                <div
+                  key={i}
+                  className="relative overflow-hidden rounded-lg"
+                  style={
+                    open && cell.win
+                      ? { boxShadow: `0 0 0 2px ${theme.accent}, 0 0 10px ${theme.accent}66` }
+                      : { boxShadow: cellBorder }
+                  }
+                >
+                  {/* 格面透明：刮开后号码与文字像直接印在底图上；中奖格只叠一层半透明金 */}
+                  <div
+                    className="flex h-full w-full flex-col items-center justify-center gap-0.5 px-0.5 text-center"
+                    style={{
+                      background: open && cell.win
+                        ? 'linear-gradient(160deg, rgba(255,243,214,0.78), rgba(255,230,173,0.62))'
+                        : 'transparent',
+                    }}
+                  >
+                    {open && cell.win && (
+                      <span className="absolute right-1 top-1 text-[9px] leading-none">🎉</span>
+                    )}
+                    <span
+                      className={`${cell.symbol ? 'text-lg' : 'text-sm'} font-black leading-none`}
+                      style={{ color: open && cell.win ? '#b8860b' : theme.panelInk }}
+                    >
+                      {cell.symbol ?? cell.n}
+                    </span>
+                    <span
+                      className={`max-w-full text-[8px] font-medium leading-tight ${
+                        cell.prize.length > 8 ? 'line-clamp-2' : 'truncate'
+                      }`}
+                      style={{ color: open && cell.win ? '#8a6400' : theme.panelInk, opacity: 0.85 }}
+                    >
+                      {cell.prize}
+                    </span>
+                  </div>
 
-        {/* 多格玩法：目标条——号码 / 图符 / 目标分数 / 目标和都是印在票面上的 */}
-        {multi && (
+                  {/* 涂层：四周留 3px 呼吸边，不贴格框；对方的票锁手势 */}
+                  {!open && (
+                    <div className={`absolute inset-[3px] overflow-hidden rounded-[6px] ${locked ? 'pointer-events-none' : ''}`}>
+                      <ScratchLayer
+                        width={CELL_W}
+                        height={CELL_H}
+                        ratio={CELL_REVEAL_RATIO}
+                        hint={false}
+                        radiusScale={CELL_W / COVER_W}
+                        sound={() => sfx.scratch()}
+                        onClear={() => !locked && openCell(i, cells!.length)}
+                      />
+                    </div>
+                  )}
+                </div>
+              )
+            })}
+          </div>
+        ) : (
+          /* 单格（老票兼容）：一整块涂层，刮开 40% 自动整张揭晓；底面透明像印在底图上 */
           <div
-            className="st-print-inset mt-2 flex items-center gap-2 rounded-lg px-2.5 py-1"
-            style={{ background: 'rgba(255,255,255,0.82)', boxShadow: 'inset 0 0 0 1px rgba(0,0,0,0.06)' }}
+            className="relative h-full w-full overflow-hidden rounded-xl"
+            style={{ background: 'transparent', boxShadow: cellBorder }}
           >
-            <span className="text-[10px] font-semibold" style={{ color: theme.panelInk }}>
-              {targetLabel}
-            </span>
-            <span
-              className={`grid min-w-6 place-items-center rounded-full px-1 text-sm font-black shadow-sm ${symbolPlay ? 'h-7' : 'h-6'}`}
-              style={{ color: theme.sealInk, background: theme.accent }}
-            >
-              {targetValue}
-            </span>
-            <span className="ml-auto text-right text-[9px] leading-tight" style={{ color: theme.panelInk, opacity: 0.66 }}>
-              {playRule}
-            </span>
+            <div className="flex h-full w-full flex-col items-center justify-center gap-0.5 px-3 text-center">
+              {zodiacEmoji && <div className="text-lg leading-none opacity-80">{zodiacEmoji}</div>}
+              <div className="text-xl leading-none">{meta.icon}</div>
+              <div className="text-sm font-black tracking-wide" style={{ color: theme.panelInk }}>
+                {meta.label}
+              </div>
+              <div className="text-[11px] font-medium leading-snug" style={{ color: theme.panelInk }}>
+                {prize}
+              </div>
+            </div>
+
+            {!revealed && (
+              <div className={`absolute inset-[3px] overflow-hidden rounded-[9px] ${locked ? 'pointer-events-none' : ''}`}>
+                <ScratchLayer
+                  width={COVER_W}
+                  height={COVER_H}
+                  ratio={REVEAL_RATIO}
+                  hint
+                  radiusScale={1}
+                  sound={() => sfx.scratch()}
+                  onClear={() => {
+                    sfx.reveal()
+                    if (tier !== 'none') setCelebrate(true)
+                    onReveal()
+                  }}
+                />
+              </div>
+            )}
           </div>
         )}
+      </div>
+      </div>
 
-        {/* 刮奖区 */}
-        <div className="flex flex-1 items-center py-2">
-          {multi ? (
-            /* 多格：3×3 小涂层，每格独立刮开 40% 揭晓该格 */
-            <div className="grid w-full grid-cols-3 gap-1.5">
-              {cells!.map((cell, i) => {
-                const open = isOpen(i)
-                return (
-                  <div
-                    key={i}
-                    className={`relative aspect-[4/3] overflow-hidden rounded-lg ${
-                      open && cell.win ? 'ring-2' : ''
-                    }`}
-                    style={
-                      open && cell.win
-                        ? { boxShadow: `0 0 0 2px ${theme.accent}, 0 0 10px ${theme.accent}66` }
-                        : { boxShadow: 'inset 0 0 0 1px rgba(0,0,0,0.08)' }
-                    }
-                  >
-                    {/* 格面：号码 + 文字；中奖格金色高亮 + 角标 */}
-                    <div
-                      className="flex h-full w-full flex-col items-center justify-center gap-0.5 px-1 text-center"
-                      style={{
-                        background: open && cell.win
-                          ? 'linear-gradient(160deg,#fff3d6,#ffe6ad)'
-                          : theme.panel,
-                      }}
-                    >
-                      {open && cell.win && (
-                        <span className="absolute right-1 top-1 text-[10px] leading-none">🎉</span>
-                      )}
-                      <span
-                        className={`${cell.symbol ? 'text-xl' : 'text-base'} font-black leading-none`}
-                        style={{ color: open && cell.win ? '#b8860b' : theme.panelInk }}
-                      >
-                        {cell.symbol ?? cell.n}
-                      </span>
-                      <span
-                        className={`text-[8px] font-medium leading-tight ${
-                          cell.prize.length > 8 ? 'line-clamp-2' : ''
-                        }`}
-                        style={{ color: open && cell.win ? '#8a6400' : theme.panelInk, opacity: 0.85 }}
-                      >
-                        {cell.prize}
-                      </span>
-                    </div>
-
-                    {/* 涂层：这格没开就盖着；对方的票锁手势 */}
-                    {!open && (
-                      <div className={`absolute inset-0 ${locked ? 'pointer-events-none' : ''}`}>
-                        <ScratchLayer
-                          width={CELL_W}
-                          height={CELL_H}
-                          ratio={CELL_REVEAL_RATIO}
-                          hint={false}
-                          radiusScale={CELL_W / COVER_W}
-                          sound={() => sfx.scratch()}
-                          onClear={() => !locked && openCell(i, cells!.length)}
-                        />
-                      </div>
-                    )}
-                  </div>
-                )
-              })}
-            </div>
-          ) : (
-            /* 单格（老票兼容）：一整块涂层，刮开 40% 自动整张揭晓 */
-            <div
-              className="relative aspect-video w-full overflow-hidden rounded-xl"
-              style={{ background: theme.panel, boxShadow: 'inset 0 0 0 1px rgba(0,0,0,0.08)' }}
-            >
-              <div className="flex h-full w-full flex-col items-center justify-center gap-0.5 px-3 text-center">
-                {zodiacEmoji && <div className="text-lg leading-none opacity-80">{zodiacEmoji}</div>}
-                <div className="text-xl leading-none">{meta.icon}</div>
-                <div className="text-sm font-black tracking-wide" style={{ color: theme.panelInk }}>
-                  {meta.label}
-                </div>
-                <div className="text-[11px] font-medium leading-snug" style={{ color: theme.panelInk }}>
-                  {prize}
-                </div>
-              </div>
-
-              {!revealed && (
-                <div className={`absolute inset-0 ${locked ? 'pointer-events-none' : ''}`}>
-                  <ScratchLayer
-                    width={COVER_W}
-                    height={COVER_H}
-                    ratio={REVEAL_RATIO}
-                    hint
-                    radiusScale={1}
-                    sound={() => sfx.scratch()}
-                    onClear={() => {
-                      sfx.reveal()
-                      if (tier !== 'none') setCelebrate(true)
-                      onReveal()
-                    }}
-                  />
-                </div>
-              )}
-            </div>
-          )}
-        </div>
-
-        {/* 多格玩法：汇总条——没刮完显示进度，刮完显示整票结果 */}
+      {/* 票尾汇总与提示：放在卡片下方独立纸牌，不压底图花边 */}
+      <div className="space-y-1 rounded-xl px-3 py-1.5" style={plaqueStyle}>
         {multi && (
-          <div
-            className="st-print-inset mt-2 flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5"
-            style={{ background: 'rgba(255,255,255,0.82)', boxShadow: 'inset 0 0 0 1px rgba(0,0,0,0.06)' }}
-          >
-            <span className="text-[9px] font-semibold" style={{ color: theme.panelInk, opacity: 0.72 }}>
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[9px] font-semibold opacity-70">
               {openCount === cells!.length ? '我的奖品' : '刮奖进度'}
             </span>
             {openCount === cells!.length ? (
-              <span className="truncate text-[10px] font-black" style={{ color: theme.panelInk }}>
+              <span className="truncate text-[10px] font-black">
                 {meta.icon} {prize}
               </span>
             ) : (
-              <span className="text-[10px] font-bold tabular-nums" style={{ color: theme.panelInk, opacity: 0.8 }}>
+              <span className="text-[10px] font-bold tabular-nums opacity-80">
                 {openCount} / {cells!.length} 格
               </span>
             )}
           </div>
         )}
-
-        {/* 票尾 */}
-        <div className="mt-2 flex items-center justify-between gap-2 text-[9px]" style={{ color: theme.inkSoft }}>
+        <div className="flex items-center justify-between gap-2 text-[8px] opacity-65">
           <span className="truncate">仅供情侣娱乐 · 不设充值 / 兑奖</span>
           <span className="shrink-0">
             {revealed ? '已开奖' : multi ? `已刮 ${openCount}/${cells!.length} 格` : '刮开涂层'}

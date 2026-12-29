@@ -54,6 +54,8 @@ export interface ScratchTheme {
   decor: string
   /** 票头印章的文字色（印章底色用 accent） */
   sealInk: string
+  /** 背景图中央留白刮奖窗（百分比）：把刮奖格精确放进框内，不压装饰花边 */
+  window: { left: number; right: number; top: number; bottom: number }
 }
 
 /* ------------------------------ 主题配置区 ------------------------------ */
@@ -67,7 +69,7 @@ export const SCRATCH_THEMES: ScratchTheme[] = [
     slogan: '喜鹊登枝 · 好事成双',
     // 路径必须拼在 BASE_URL 后面：部署在 GitHub Pages 子路径（--base=/仓库/）时，
     // 写死的 /scratch-themes/... 会 404，这里跟着 base 走在本地和部署环境都成立
-    image: `${import.meta.env.BASE_URL}scratch-themes/xixiangfeng.webp`,
+    image: `${import.meta.env.BASE_URL}scratch-themes/xixiangfeng-wide.webp`,
     fallback: 'linear-gradient(158deg,#a91b2a 0%,#d93636 34%,#f0746a 58%,#c0222f 100%)',
     ink: '#fff6e8',
     inkSoft: 'rgba(255,246,232,0.72)',
@@ -77,6 +79,7 @@ export const SCRATCH_THEMES: ScratchTheme[] = [
     motif: 'rgba(255,217,138,0.16)',
     decor: '🏮',
     sealInk: '#7a1420',
+    window: { left: 13, right: 13, top: 15, bottom: 14 },
   },
   {
     id: 'haoyunshibei',
@@ -84,7 +87,7 @@ export const SCRATCH_THEMES: ScratchTheme[] = [
     code: 'HYX',
     seal: '运',
     slogan: '金光满堂 · 好运翻倍',
-    image: `${import.meta.env.BASE_URL}scratch-themes/haoyunshibei.webp`,
+    image: `${import.meta.env.BASE_URL}scratch-themes/haoyunshibei-clean.webp`,
     fallback: 'linear-gradient(158deg,#f7c948 0%,#eda01f 42%,#f8d777 66%,#cf8410 100%)',
     ink: '#5a2c00',
     inkSoft: 'rgba(90,44,0,0.62)',
@@ -92,8 +95,9 @@ export const SCRATCH_THEMES: ScratchTheme[] = [
     panel: '#fffaf0',
     panelInk: '#8a4a00',
     motif: 'rgba(255,255,255,0.34)',
-    decor: '🪙',
+    decor: '🎉',
     sealInk: '#fff7e6',
+    window: { left: 12, right: 12, top: 14, bottom: 13 },
   },
   {
     id: 'dianshichengjin',
@@ -101,7 +105,7 @@ export const SCRATCH_THEMES: ScratchTheme[] = [
     code: 'DSJ',
     seal: '金',
     slogan: '黑金鎏光 · 点石成金',
-    image: `${import.meta.env.BASE_URL}scratch-themes/dianshichengjin.webp`,
+    image: `${import.meta.env.BASE_URL}scratch-themes/dianshichengjin-wide.webp`,
     fallback: 'linear-gradient(158deg,#0e0d10 0%,#221b11 40%,#4b3618 70%,#0b0a0c 100%)',
     ink: '#c39f11',
     inkSoft: 'rgba(174, 168, 156, 0.62)',
@@ -111,6 +115,7 @@ export const SCRATCH_THEMES: ScratchTheme[] = [
     motif: 'rgba(240,196,102,0.18)',
     decor: '✨',
     sealInk: '#2a1c05',
+    window: { left: 13, right: 13, top: 15, bottom: 17 },
   },
   {
     id: 'shengxiao',
@@ -118,7 +123,7 @@ export const SCRATCH_THEMES: ScratchTheme[] = [
     code: 'SXL',
     seal: '肖',
     slogan: '祥云纳福 · 岁岁平安',
-    image: `${import.meta.env.BASE_URL}scratch-themes/shengxiao.webp`,
+    image: `${import.meta.env.BASE_URL}scratch-themes/shengxiao-wide.webp`,
     fallback: 'linear-gradient(158deg,#8f1616 0%,#cf302c 40%,#efa13c 76%,#951d1d 100%)',
     ink: '#fff5e8',
     inkSoft: 'rgba(255,245,232,0.7)',
@@ -128,6 +133,7 @@ export const SCRATCH_THEMES: ScratchTheme[] = [
     motif: 'rgba(255,224,163,0.18)',
     decor: '🐉',
     sealInk: '#7a1414',
+    window: { left: 14, right: 14, top: 14, bottom: 14 },
   },
 ]
 
@@ -332,6 +338,10 @@ export const SCRATCH_CELL_MAX = 9
 /** 单格刮开多少比例算「这格刮开了」 */
 export const CELL_REVEAL_RATIO = 0.4
 
+/** 相加凑数：目标和范围；所有刮开数字严格小于目标和，目标和绝不小于任何已刮开的数字 */
+export const SCRATCH_SUM_TARGET_MIN = 15
+export const SCRATCH_SUM_TARGET_MAX = 24
+
 /** 没中奖的格子里刮出来的安慰小字（等概率随机，尽量不重复） */
 export const SCRATCH_CELL_FILLER: string[] = [
   '好运攒一攒', '差一点点～', '再接再厉', '甜蜜在路上', '下次一定',
@@ -424,8 +434,12 @@ export function drawScratchCells(
       cells[idx] = { n: lucky + rand(1, 5), prize: winPrize, win: true }
     }
   } else {
-    // 相加凑数：中奖格 3 个数命中目标和；其余格都大于目标，避免第二组解
-    lucky = rand(15, 24)
+    // 相加凑数：所有数字严格小于目标和，目标和绝不会小于任何已刮开的数字。
+    // 出局格取「略大于目标和一半」的区间：任意两个出局格之和必然大于目标和；
+    // 再排除与中奖格相同的数字，使「1 个出局格 + 2 个中奖格」也不可能是目标和，
+    // 于是全票只有唯一一组三数之和等于目标和；未中奖时任意三格都会超出目标和。
+    lucky = rand(SCRATCH_SUM_TARGET_MIN, SCRATCH_SUM_TARGET_MAX)
+    const winNums: number[] = []
     if (won) {
       let a = 0
       let b = 0
@@ -441,14 +455,17 @@ export function drawScratchCells(
         b = Math.min(9, lucky - a - 1)
         c = lucky - a - b
       }
+      winNums.push(a, b, c)
       const slots = pickSlots(3)
       ;[a, b, c].forEach((n, k) => {
         cells[slots[k]] = { n, prize: winPrize, win: true }
       })
-      for (const cell of cells) if (!cell.win) cell.n = lucky + rand(1, 6)
-    } else {
-      for (const cell of cells) cell.n = lucky + rand(1, 6)
     }
+    const loserMin = Math.floor(lucky / 2) + 1
+    const loserPool = Array.from({ length: lucky - loserMin }, (_, i) => loserMin + i).filter(
+      (n) => !winNums.includes(n)
+    )
+    for (const cell of cells) if (!cell.win) cell.n = pickOne(loserPool)
   }
 
   const fillers = shuffled(SCRATCH_CELL_FILLER)

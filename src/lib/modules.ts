@@ -119,16 +119,21 @@ export const moduleDef = (key: ModuleKey): ModuleDef =>
 /** 本设备已打开过的模块 key（localStorage）：打开即视为「已知晓新模块」 */
 const SEEN_KEY = 'modules-seen-keys'
 
+/** 读取已读标记；脏数据（非数组 / 非字符串 / 损坏 JSON）一律按空列表处理，避免角标卡死 */
+function readSeen(): string[] {
+  try {
+    const raw = JSON.parse(localStorage.getItem(SEEN_KEY) ?? '[]') as unknown
+    return Array.isArray(raw) ? raw.filter((k): k is string => typeof k === 'string') : []
+  } catch {
+    return []
+  }
+}
+
 /** 模块是否该显示 NEW 角标：登记了 newIn 且本设备还没打开过 */
 export function isModuleNew(key: string): boolean {
   const def = MODULE_DEFS.find((m) => m.key === key)
   if (!def?.newIn) return false
-  try {
-    const seen = JSON.parse(localStorage.getItem(SEEN_KEY) ?? '[]') as string[]
-    return !seen.includes(key)
-  } catch {
-    return true
-  }
+  return !readSeen().includes(key)
 }
 
 /** 打开模块时登记：之后这个设备上不再显示它的 NEW 角标 */
@@ -136,7 +141,7 @@ export function markModuleSeen(key: string): void {
   // 最近使用与 NEW 已读是两套独立记录，这里同步登记，覆盖所有进入路径（含通知深链）
   if (COUPLE_MODULE_KEYS.includes(key as ModuleKey)) touchModule(key)
   try {
-    const seen = JSON.parse(localStorage.getItem(SEEN_KEY) ?? '[]') as string[]
+    const seen = readSeen()
     if (seen.includes(key)) return
     seen.push(key)
     localStorage.setItem(SEEN_KEY, JSON.stringify(seen))

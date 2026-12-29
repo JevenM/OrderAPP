@@ -358,10 +358,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       localStorage.removeItem(KEY)
       sessionStorage.removeItem(CODE_KEY)
       if (!keepAuth) localStorage.removeItem(REMEMBER_KEY)
-      for (const k of ['modules-seen-keys', 'modules-recent', 'login-attempt-state']) {
-        localStorage.removeItem(k)
-        sessionStorage.removeItem(k)
-      }
+      // 只清登录防爆破计数；modules-recent / modules-seen-keys 是设备级 UI 偏好，
+      // 闲置超时自动退出后必须保留，否则「最近使用」会消失、已读 NEW 角标会复活
+      localStorage.removeItem('login-attempt-state')
+      sessionStorage.removeItem('login-attempt-state')
     } catch {
       // 存储不可用时忽略，退出登录本身不受影响
     }
