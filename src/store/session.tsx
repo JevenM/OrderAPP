@@ -7,6 +7,23 @@ import type { Gender, Role } from '../lib/types'
 const KEY = 'order-app-session-v2'
 /** 邀请码只留在当前标签页会话，不随登录态写进 localStorage 长期留存 */
 const CODE_KEY = 'order-app-session-code'
+/** 仅存一个布尔偏好：勾选「记住此设备」时，闲置退出保留 Supabase Auth 会话，不存明文邀请码 */
+const REMEMBER_KEY = 'order-app-remember-device'
+export function rememberDevice(): boolean {
+  try {
+    return localStorage.getItem(REMEMBER_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+function setRememberDevice(on: boolean): void {
+  try {
+    if (on) localStorage.setItem(REMEMBER_KEY, '1')
+    else localStorage.removeItem(REMEMBER_KEY)
+  } catch {
+    // 隐私模式禁用 Storage 时忽略，本次登录仍照常可用
+  }
+}
 /**
  * 最后一次操作的时间戳。单独存一个 key，不能并进 SessionState ——
  * 否则每记一次活动都要 setState，整棵组件树跟着重渲染。
@@ -44,6 +61,8 @@ type SessionState = {
    * 刷新一次就多一个假的「登录点」。
    */
   loginAt?: number
+  /** 管理员切到某个成员视角为 true；与真实成员登录区分，避免代看误采集位置 */
+  impersonating?: boolean
 }
 
 type SessionValue = {
@@ -61,7 +80,11 @@ type SessionValue = {
   loginAt: number
   /** 登录用的邀请码（管理员 就是管理口令）：给别人加好友时用 */
   code: string
-  enter: (code: string) => Promise<boolean>
+  /** 当前是否为管理员代看某个成员（不作为真实成员登录采集位置） */
+  impersonating: boolean
+  enter: (code: string, remember?: boolean) => Promise<boolean>
+  /** 用已绑定的 Auth 会话恢复登录态（勾选记住此设备时免输邀请码） */
+  resume: () => Promise<boolean>
   setViewMember: (m: { id: string; name: string; avatarUrl?: string | null; gender?: Gender | null; scratchLuck?: 'high' | 'low' | null } | null) => void
   /** 她自己换完头像后同步进登录态（不用重新登录就能看到） */
   setMyAvatar: (url: string | null) => void
@@ -69,7 +92,8 @@ type SessionValue = {
   setMyName: (name: string) => void
   /** 她自己改完性别后同步进登录态 */
   setMyGender: (g: Gender | null) => void
-  logout: () => void
+  /** idle=true 表示闲置自动退出：若已勾选记住此设备则保留 Auth 会话，供下次免输进入 */
+  logout: (idle?: boolean) => void
   /** 登录态是因为长时间未操作而被自动清掉的；登录页据此提示一次 */
   idleExpired: boolean
   clearIdleExpired: () => void
@@ -201,7 +225,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   // 真实身份来自数据库端校验结果；不再通过前端 bundle 中的管理口令判断。
   const isAdmin = state?.role === 'me'
 
-  const enter = useCallback(async (code: string) => {
+  const enter = useCallback(async (code: string, remember = false) => {
     const c = code.trim()
     if (!c) return false
 
@@ -219,15 +243,17 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       console.error('[登录] 身份绑定失败', bindError.message)
       throw new Error('登录校验失败，请稍后重试')
     }
+    setRememberDevice(remember)
 
     if (verified.role === 'me') {
-      setState({ code: '', role: 'me', memberId: null, memberName: '', memberAvatar: '', loginAt: Date.now() })
+      setState({ code: '', role: 'me', memberId: null, memberName: '', memberAvatar: '', loginAt: Date.now(), impersonating: false })
       return true
     }
     if (!verified.member_id) return false
 
     setState({
       code: c,
+      impersonating: false,
       role: 'her',
       memberId: verified.member_id,
       memberName: verified.member_name ?? '',
@@ -237,6 +263,50 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       loginAt: Date.now(),
     })
     return true
+  }, [])
+
+  /** 记住此设备：用服务端已绑定的 Auth 身份直接进入，客户端不保存明文邀请码 */
+  const resume = useCallback(async () => {
+    if (!rememberDevice()) return false
+    try {
+      const { data: auth, error: authError } = await supabase.auth.getSession()
+      if (authError || !auth.session) return false
+      const { data, error } = await supabase.rpc('resume_app_session')
+      if (error) {
+        console.warn('[会话恢复] 服务端不支持或调用失败', error.message)
+        return false
+      }
+      const v = data as {
+        ok?: boolean
+        role?: Role
+        member_id?: string
+        member_name?: string
+        member_avatar?: string
+        member_gender?: string
+        member_scratch_luck?: string
+      } | null
+      if (!v?.ok) return false
+      if (v.role === 'me') {
+        setState({ code: '', role: 'me', memberId: null, memberName: '', memberAvatar: '', loginAt: Date.now(), impersonating: false })
+        return true
+      }
+      if (!v.member_id) return false
+      setState({
+        code: '',
+        impersonating: false,
+        role: 'her',
+        memberId: v.member_id,
+        memberName: v.member_name ?? '',
+        memberAvatar: v.member_avatar ?? '',
+        memberGender: normalizeGender(v.member_gender),
+        scratchLuck: normalizeLuck(v.member_scratch_luck),
+        loginAt: Date.now(),
+      })
+      return true
+    } catch (error) {
+      console.warn('[会话恢复] 失败', error)
+      return false
+    }
   }, [])
 
   /** 「我」切换查看某个她；传 null 回到管理视图 */
@@ -252,6 +322,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       s
         ? {
             ...s,
+            impersonating: Boolean(m),
             role: m ? 'her' : 'me',
             memberId: m?.id ?? null,
             memberName: m?.name ?? '',
@@ -278,11 +349,15 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setState((s) => (s ? { ...s, memberGender: g ?? undefined } : s))
   }, [])
 
-  const logout = useCallback(() => {
+  const logout = useCallback((idle = false) => {
+    // 闲置自动退出且勾选了「记住此设备」时保留 Auth 会话，下次免输邀请码直接进入；
+    // 手动退出则一并撤销 Auth 会话和记住偏好
+    const keepAuth = idle && rememberDevice()
     try {
       localStorage.removeItem(ACTIVITY_KEY)
       localStorage.removeItem(KEY)
       sessionStorage.removeItem(CODE_KEY)
+      if (!keepAuth) localStorage.removeItem(REMEMBER_KEY)
       for (const k of ['modules-seen-keys', 'modules-recent', 'login-attempt-state']) {
         localStorage.removeItem(k)
         sessionStorage.removeItem(k)
@@ -311,7 +386,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       } catch {
         // 退出登录时清理模拟身份失败不影响本地登出
       }
-      await supabase.auth.signOut().catch(() => {})
+      if (!keepAuth) await supabase.auth.signOut().catch(() => {})
     })()
   }, [])
 
@@ -362,7 +437,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         // 清不掉也不影响退出
       }
       setIdleExpired(true)
-      logout()
+      logout(true)
     }
     const timer = window.setInterval(check, IDLE_CHECK_MS)
     // 切回前台立刻查一次：切走或息屏的那段时间不算「操作」
@@ -392,14 +467,16 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       scratchLuck: state?.scratchLuck,
       loginAt: state?.loginAt ?? 0,
       code: state?.code ?? '',
+      impersonating: state?.impersonating ?? false,
       enter,
+      resume,
       setViewMember,
       setMyAvatar,
       setMyName,
       setMyGender,
       logout,
     }),
-    [state, isAdmin, enter, setViewMember, setMyAvatar, setMyName, setMyGender, logout, idleExpired, clearIdleExpired]  )
+    [state, isAdmin, enter, resume, setViewMember, setMyAvatar, setMyName, setMyGender, logout, idleExpired, clearIdleExpired]  )
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>
 }

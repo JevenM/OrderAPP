@@ -54,6 +54,32 @@ export function canPartnerViewMyTrack(cfg: PairLocationSettings | null, meId: st
   return partner ? canViewPartnerTrack(cfg, partner) : false
 }
 
+/**
+ * 多好友时优先选「已开启任一方向位置授权」的那对，避免好友列表第一个恰好不是情侣对，
+ * 导致可见判定与写库的情侣对对不上；没有授权配置时退回第一个候选好友。
+ */
+export function pickAuthorizedPartner(
+  memberId: string,
+  candidateIds: readonly string[],
+  settings: readonly PairLocationSettings[]
+): string | null {
+  if (!memberId || candidateIds.length === 0) return null
+  const pairCfg = (id: string) => {
+    const [a, b] = memberId < id ? [memberId, id] : [id, memberId]
+    return settings.find((s) => s.member_a === a && s.member_b === b) ?? null
+  }
+  // 先挑「对方能看我」的对：它决定我是否必须采集位置；再挑「我能看对方」的对
+  for (const id of candidateIds) {
+    const cfg = pairCfg(id)
+    if (cfg && canPartnerViewMyTrack(cfg, memberId)) return id
+  }
+  for (const id of candidateIds) {
+    const cfg = pairCfg(id)
+    if (cfg && canViewPartnerTrack(cfg, memberId)) return id
+  }
+  return candidateIds[0]
+}
+
 /** 会话是否已过期：idle 不算过期；时间解析失败按过期处理 */
 export function isTogetherSessionExpired(cfg: PairLocationSettings | null, nowMs: number): boolean {
   if (!cfg || cfg.together_state === 'idle') return false

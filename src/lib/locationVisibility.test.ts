@@ -5,6 +5,7 @@ import {
   isTogetherSessionActive,
   isTogetherSessionExpired,
   partnerOf,
+  pickAuthorizedPartner,
   resolveJoinDecision,
   resolveTogetherPhase,
   TOGETHER_NEAR_METERS,
@@ -125,5 +126,17 @@ describe('同在检测会话阶段', () => {
     expect(resolveJoinDecision(accepted, now)).toBe('accepted')
     const expired = cfg({ together_state: 'pending', together_requester: 'A', together_expires_at: iso('2026-12-05', 23) })
     expect(resolveJoinDecision(expired, now)).toBe('pending')
+  })
+
+  it('多好友时优先选已授权情侣对，未配置时退回第一个候选', () => {
+    // A 可见 B（B 需采集）；B 可见 C（B 不需要为 C 采集，但自己的轨迹页要看 C）
+    const aSeesB = cfg({ member_a: 'A', member_b: 'B', a_sees_b: true })
+    const bSeesC = cfg({ member_a: 'B', member_b: 'C', a_sees_b: true })
+    expect(pickAuthorizedPartner('B', ['C', 'A'], [aSeesB, bSeesC])).toBe('A')
+    expect(pickAuthorizedPartner('B', ['C', 'A'], [aSeesB])).toBe('A')
+    expect(pickAuthorizedPartner('B', ['C', 'A'], [bSeesC])).toBe('C')
+    expect(pickAuthorizedPartner('B', ['C', 'A'], [])).toBe('C')
+    expect(pickAuthorizedPartner('B', [], [aSeesB])).toBeNull()
+    expect(pickAuthorizedPartner('', ['C', 'A'], [aSeesB])).toBeNull()
   })
 })

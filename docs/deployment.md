@@ -123,6 +123,7 @@ supabase functions deploy scheduled-tasks
 - `0057` 修复同在检测双方位置读取；`0058` 通知查重 RPC；`0059` 修复定时任务 `clear_together_session` 类型；`0060` 订单状态单步推进守卫。
 - `0061` 起为历史 RLS 收敛迁移（收敛 `members` / `app_settings` 与残留 `anon` 全开策略），按编号顺序执行，不要跳号；`0061` 保留成员本人更新昵称/头像/活跃时间的能力，并通过触发器禁止非管理员改邀请码、专属称呼与刮刮乐档位。
 - `0062` 依赖 `0061` 与 `0055`（`app_in_pair`），执行前确认 36 张 `couple_*` 表与两个 Storage bucket 均存在；`0059` 仅向 `service_role` 授权，与定时任务调用方式一致。
+- `0063` 新增 `resume_app_session()` RPC 支持「记住此设备」免输邀请码，需先执行 `0052`；只向 `authenticated` 授权，客户端不保存明文邀请码。
 
 ## 5. 备份与恢复（零成本）
 

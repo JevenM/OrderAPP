@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { checkAttempt, clearAttempts, emptyAttemptState, recordFailure, type AttemptState } from '../lib/attemptGuard'
 import { APP_TITLE, configured, probeSupabase } from '../lib/supabase'
-import { SESSION_IDLE_TIMEOUT, useSession } from '../store/session'
+import { SESSION_IDLE_TIMEOUT, rememberDevice, useSession } from '../store/session'
 
 const ATTEMPT_KEY = 'login-attempt-state'
 function readAttempts(): AttemptState {
@@ -17,8 +17,11 @@ function writeAttempts(state: AttemptState): void {
 }
 
 export default function Login() {
-  const { enter, idleExpired, clearIdleExpired } = useSession()
+  const { enter, resume, idleExpired, clearIdleExpired } = useSession()
   const [code, setCode] = useState('')
+  const [showCode, setShowCode] = useState(false)
+  const [remember, setRemember] = useState(false)
+  const [resuming, setResuming] = useState(false)
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
   /** 出错时才做的连通性自检：把「连不上」说清楚 */
@@ -31,6 +34,17 @@ export default function Login() {
     setIdleNotice(`超过 ${Math.round(SESSION_IDLE_TIMEOUT / 60_000)} 分钟没有操作，已自动退出登录`)
     clearIdleExpired()
   }, [idleExpired, clearIdleExpired])
+
+  // 勾选「记住此设备」且闲置退出后：用服务端会话静默恢复，无需再手输邀请码
+  useEffect(() => {
+    if (!rememberDevice()) return
+    let live = true
+    setResuming(true)
+    void resume().finally(() => {
+      if (live) setResuming(false)
+    })
+    return () => { live = false }
+  }, [resume])
 
   const runProbe = async () => {
     setProbing(true)
@@ -60,7 +74,7 @@ export default function Login() {
       let lastErr: unknown
       for (let i = 0; i < 4; i += 1) {
         try {
-          ok = await enter(code)
+          ok = await enter(code, remember)
           break
         } catch (e) {
           lastErr = e
@@ -102,17 +116,40 @@ export default function Login() {
       <div className="card space-y-4">
         <div>
           {/* <label className="mb-1 block text-xs text-slate-500">邀请码</label> */}
-          <input
-            className="input"
-            value={code}
-            placeholder="输入你的邀请码"
-            onChange={(e) => {
-              setCode(e.target.value)
-              setErr('')
-              setProbe('')
-            }}
-            onKeyDown={(e) => e.key === 'Enter' && submit()}
-          />
+          <div className="relative">
+            <input
+              className="input pr-16"
+              type={showCode ? 'text' : 'password'}
+              autoComplete="current-password"
+              autoCapitalize="off"
+              autoCorrect="off"
+              spellCheck={false}
+              value={code}
+              placeholder="输入你的邀请码"
+              onChange={(e) => {
+                setCode(e.target.value)
+                setErr('')
+                setProbe('')
+              }}
+              onKeyDown={(e) => e.key === 'Enter' && submit()}
+            />
+            <button
+              type="button"
+              className="absolute inset-y-0 right-0 flex min-h-10 items-center px-3 text-xs text-slate-400"
+              onClick={() => setShowCode((v) => !v)}
+            >
+              {showCode ? '隐藏' : '显示'}
+            </button>
+          </div>
+          <label className="mt-2 flex min-h-10 cursor-pointer items-center gap-2 text-xs text-slate-500">
+            <input
+              type="checkbox"
+              className="h-4 w-4 shrink-0 accent-rose-500"
+              checked={remember}
+              onChange={(e) => setRemember(e.target.checked)}
+            />
+            记住此设备（闲置退出后免输邀请码，只保留安全会话不存明文邀请码）
+          </label>
         </div>
 
         {idleNotice && (
@@ -137,8 +174,8 @@ export default function Login() {
 
         {probe && <p className="animate-fade whitespace-pre-line text-2xs leading-relaxed text-slate-500">🔍 {probe}</p>}
 
-        <button className="btn-primary w-full py-2.5" disabled={busy} onClick={submit}>
-          {busy ? '进入中…' : '进 入'}
+        <button className="btn-primary w-full py-2.5" disabled={busy || resuming} onClick={submit}>
+          {busy || resuming ? '进入中…' : '进 入'}
         </button>
 
 

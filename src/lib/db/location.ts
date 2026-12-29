@@ -28,6 +28,20 @@ export async function getPairLocationSettings(userA: string, userB: string): Pro
   return (data ?? null) as PairLocationSettings | null
 }
 
+/** 成员本人所属的全部情侣对配置；RLS 只放行自己所在对，多好友时用来挑出真正授权的对 */
+export async function listMyPairLocationSettings(memberId: string): Promise<PairLocationSettings[]> {
+  if (!memberId) return []
+  const { data, error } = await supabase
+    .from('couple_location_visibility')
+    .select('*')
+    .or(`member_a.eq.${memberId},member_b.eq.${memberId}`)
+  if (error) {
+    if (isMissingTable(error)) return []
+    fail(error, '读取位置设置')
+  }
+  return (data ?? []) as PairLocationSettings[]
+}
+
 /** 每对情侣一行配置；管理员开关与同在会话共用，缺失时按全关闭空闲态创建 */
 async function ensurePairLocationSettings(userA: string, userB: string): Promise<boolean> {
   const existing = await getPairLocationSettings(userA, userB)

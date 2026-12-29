@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { getPairLocationSettings, type PairLocationSettings } from '../lib/db'
-import { canPartnerViewMyTrack, canViewPartnerTrack } from '../lib/locationVisibility'
+import { listMyPairLocationSettings, type PairLocationSettings } from '../lib/db'
+import { canPartnerViewMyTrack, canViewPartnerTrack, pickAuthorizedPartner } from '../lib/locationVisibility'
 import { POLL, useRealtime } from '../lib/realtime'
 import { useToast } from '../components/Toast'
 import { useFriends } from './friends'
@@ -26,33 +26,49 @@ export function LocationSettingsProvider({ children }: { children: ReactNode }) 
   const { memberId, role } = useSession()
   const { friends } = useFriends()
   const toast = useToast()
-  const [settings, setSettings] = useState<PairLocationSettings | null>(null)
+  const [mySettings, setMySettings] = useState<PairLocationSettings[]>([])
   const [loading, setLoading] = useState(false)
   const lastToastRef = useRef(0)
 
-  const partnerId = useMemo(
-    () => friends.find((f) => f.memberId !== '__admin__' && f.memberId !== memberId)?.memberId ?? null,
+  const candidatePartners = useMemo(
+    () => friends.filter((f) => f.memberId !== '__admin__' && f.memberId !== memberId).map((f) => f.memberId),
     [friends, memberId]
   )
+
+  const reload = useCallback(() => {
+    if (!memberId || role !== 'her') {
+      setMySettings([])
+      setLoading(false)
+      return
+    }
+    setLoading(true)
+    void listMyPairLocationSettings(memberId)
+      .then(setMySettings)
+      .catch((error: unknown) => {
+        console.warn('[位置设置] 读取情侣对配置失败', error)
+        setMySettings([])
+      })
+      .finally(() => setLoading(false))
+  }, [memberId, role])
+
+  useEffect(() => { reload() }, [reload])
+
+  // 多好友时优先选「已开启任一方向位置授权」的那对，避免 first friend 恰好不是情侣对导致采不到点
+  const partnerId = useMemo(
+    () => pickAuthorizedPartner(memberId ?? '', candidatePartners, mySettings),
+    [candidatePartners, memberId, mySettings]
+  )
+
   const pair = useMemo(
     () => (memberId && partnerId ? ([memberId, partnerId] as const) : null),
     [memberId, partnerId]
   )
 
-  const reload = useCallback(() => {
-    if (!memberId || !partnerId || role !== 'her') {
-      setSettings(null)
-      setLoading(false)
-      return
-    }
-    setLoading(true)
-    void getPairLocationSettings(memberId, partnerId)
-      .then(setSettings)
-      .catch(() => setSettings(null))
-      .finally(() => setLoading(false))
-  }, [memberId, partnerId, role])
-
-  useEffect(() => { reload() }, [reload])
+  const settings = useMemo(() => {
+    if (!pair) return null
+    const [a, b] = pair[0] < pair[1] ? [pair[0], pair[1]] : [pair[1], pair[0]]
+    return mySettings.find((s) => s.member_a === a && s.member_b === b) ?? null
+  }, [pair, mySettings])
 
   // 配置表带 member_a/member_b，必须传 pair：postgres_changes 是按表广播的，
   // 不传就会把别对情侣的开关状态写进本地 state。
@@ -62,7 +78,7 @@ export function LocationSettingsProvider({ children }: { children: ReactNode }) 
     // 同在会话有活动时用 2s 兜底，realtime 偶发掉了也能很快看到对方点下的状态；
     // 空闲时才退回 hot(10s)，避免长期高频轮询。
     {
-      enabled: Boolean(pair),
+      enabled: Boolean(memberId && role === 'her'),
       pair,
       pollMs: settings && settings.together_state !== 'idle' ? 2_000 : POLL.hot,
       onPoll: reload,
