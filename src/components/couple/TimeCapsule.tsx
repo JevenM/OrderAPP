@@ -221,7 +221,7 @@ export default function TimeCapsuleBoard({ state, mutate, saving, memberId, myNa
             <>
               <button
                 type="button"
-                className="px-2 py-0.5 text-[11px] text-slate-400 hover:text-rose-500"
+                className="btn-ghost px-2 py-0.5 text-[11px]"
                 disabled={saving}
                 onClick={() => (editingId === c.id ? setEditingId(null) : startEdit(c))}
               >
@@ -229,7 +229,7 @@ export default function TimeCapsuleBoard({ state, mutate, saving, memberId, myNa
               </button>
               <button
                 type="button"
-                className="ml-auto px-2 py-0.5 text-[11px] text-slate-400 hover:text-rose-500"
+                className="btn-danger-soft ml-auto shrink-0 px-2 py-0.5 text-[11px]"
                 disabled={saving}
                 onClick={() => void remove(c)}
               >
