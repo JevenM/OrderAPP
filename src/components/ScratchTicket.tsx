@@ -19,7 +19,7 @@ import {
  * - 票头：主题名、副标题、彩票编号
  * - 多格玩法：票面印着目标（号码 / 图符 / 目标分数 / 目标和），刮奖区 3×3 小涂层格；
  *   号码对对碰、图符匹配、三图同款、大小比拼、相加凑数共用这套格面，规则由票面目标条说明
- * - 单格玩法（老票兼容）：一整块涂层，刮开 40% 自动整张揭晓
+ * - 单格玩法（老票兼容）：一整块涂层，刮开 35% 自动整张揭晓
  * - 票尾：纯娱乐提示（没有任何充值 / 兑奖入口）
  *
  * 涂层只存在于前端；「是否已揭晓」由父组件按数据库状态决定，所以刷新后依然是揭开的票面。
@@ -32,7 +32,7 @@ const COVER_H = 360
 const CELL_W = 200
 const CELL_H = 150
 /** 刮开比例达到这个值就自动揭晓 */
-const REVEAL_RATIO = 0.4
+const REVEAL_RATIO = 0.35
 
 const TIER_META: Record<ScratchTier, { icon: string; label: string }> = {
   big: { icon: '🏆', label: '甜蜜大奖' },
@@ -150,7 +150,7 @@ function paintCover(ctx: CanvasRenderingContext2D, w: number, h: number, hint = 
   ctx.fillText('🎫  刮开涂层', w / 2, h / 2 - 12)
   ctx.fillStyle = 'rgba(104,116,134,0.72)'
   ctx.font = '500 13px system-ui,-apple-system,sans-serif'
-  ctx.fillText('刮开 40% 自动揭晓', w / 2, h / 2 + 20)
+  ctx.fillText('刮开 35% 自动揭晓', w / 2, h / 2 + 20)
 }
 
 /**
@@ -673,7 +673,7 @@ export default function ScratchTicket({
             })}
           </div>
         ) : (
-          /* 单格（老票兼容）：一整块涂层，刮开 40% 自动整张揭晓；底面透明像印在底图上 */
+          /* 单格（老票兼容）：一整块涂层，刮开 35% 自动整张揭晓；底面透明像印在底图上 */
           <div
             className="relative h-full w-full overflow-hidden rounded-xl"
             style={{ background: 'transparent', boxShadow: cellBorder }}

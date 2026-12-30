@@ -26,7 +26,7 @@ export type ChangelogEntry = {
 export const CHANGELOG: ChangelogEntry[] = [
   {
     version: '2.7.9',
-    date: '2026-12-29',
+    date: '2026-12-30',
     title: '刮刮乐焕新 · 登录体验优化',
     items: [
       { kind: 'fix', text: '修复互动模块「最近使用」入口消失、已打开模块仍显示 NEW 角标：闲置自动退出不再清空设备级偏好，脏数据也不再让角标卡死' },
@@ -36,6 +36,7 @@ export const CHANGELOG: ChangelogEntry[] = [
       { kind: 'new', text: '刮刮乐新增抽卡动画：扇形洗牌 → 3D 翻牌 → 光环星屑爆发，点击任意处可跳过，系统开启减弱动态时自动缩短' },
       { kind: 'new', text: '刮刮乐四套票面底图全面重绘：中央大留白约七成宽、刮开格子放大到约 80×117px 更好刮；票头与玩法目标合并为半透明纸牌，刮开后数字像直接印在底图上' },
       { kind: 'improve', text: '优化更新日志弹窗与时间胶囊按钮样式' },
+      { kind: 'improve', text: '统一位置同点判定半径为 50 米、刮刮乐刮开 35% 即自动揭晓' },
     ],
   },
   {
@@ -63,7 +64,7 @@ export const CHANGELOG: ChangelogEntry[] = [
   //   date: '2026-12-25',
   //   title: '位置轨迹采集与展示优化',
   //   items: [
-  //     { kind: 'improve', text: '位置轨迹改为登录状态下每小时记录一次位置，同一点判定半径从 500 米收紧到 100 米，轨迹更细致' },
+  //     { kind: 'improve', text: '位置轨迹改为登录状态下每小时记录一次位置，同一点判定半径从 500 米收紧到 50 米，轨迹更细致' },
   //     { kind: 'improve', text: '「今天 / 指定日期」按时间顺序连线；「至今全部」不再跨天连线，只展示全部位置点位' },
   //   ],
   // },

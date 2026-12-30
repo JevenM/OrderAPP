@@ -57,7 +57,7 @@ export default function LocationTrackPage({ embedded = false, partnerName }: Pro
 
   const queryClient = useQueryClient()
   const { data: rows = [], isLoading: loading } = useLoginLocations(pair, partnerId, localDate)
-  // 同一天同一处（≤100m）的多次采集合并成一个点：既压掉浏览器定位抖动带来的重复，
+  // 同一天同一处（≤50m）的多次采集合并成一个点：既压掉浏览器定位抖动带来的重复，
   // 也让旧版本已经堆进库里的密集点不再刷屏（地图与列表都用合并后的一份）
   const points = useMemo(() => mergeNearbyLoginPoints(rows), [rows])
   const refresh = useCallback(() => {
@@ -180,7 +180,7 @@ export default function LocationTrackPage({ embedded = false, partnerName }: Pro
           </span>
         </div>
         <p className="text-xs leading-relaxed text-slate-500">
-          {name} 在登录状态下每小时记录一次位置；同一天 100 米内视为同一个点，当天按时间顺序连成轨迹。
+          {name} 在登录状态下每小时记录一次位置；同一天 50 米内视为同一个点，当天按时间顺序连成轨迹。
         </p>
         <div className="flex gap-1.5">
           {rangeTabs.map((tab) => (

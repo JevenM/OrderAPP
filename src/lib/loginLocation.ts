@@ -6,10 +6,10 @@ export const LOGIN_LOCATION_INTERVAL_MS = 60 * 60 * 1000
 
 /**
  * 「同一处」的判定半径（米）。
- * 浏览器定位本身有几十米抖动，100 米以内视为没有移动：
+ * 浏览器定位本身有几十米抖动，50 米以内视为没有移动：
  * 在同一处停留多个小时，表里只留一个点，不堆一串几乎重合的坐标。
  */
-export const LOGIN_POINT_SAME_PLACE_METERS = 100
+export const LOGIN_POINT_SAME_PLACE_METERS = 50
 
 /** 与 0050 迁移里 couple_login_locations 的列保持一致 */
 export interface LoginLocationRow {
@@ -66,7 +66,7 @@ export function localDateOf(timestampMs: number): string {
 }
 
 /**
- * 同一天里相距不超过 100 米的采点合并成一个：坐标保留首次出现的位置，
+ * 同一天里相距不超过 50 米的采点合并成一个：坐标保留首次出现的位置，
  * 时间与精度刷新成最后一次，于是「一直在同一个地方」只显示一个点。
  *
  * 跨天不合并 —— 「至今全部」档要靠每天的点展示点位，合并会丢掉天维度。

@@ -1112,7 +1112,7 @@ function readScratchPlay(): ScratchPlayChoice {
 
 /**
  * 单张票的票面与涂层都在 ScratchTicket 里：
- * 主题背景、票头编号、刮奖区银粉涂层、40% 自动揭晓、刮擦音效。
+ * 主题背景、票头编号、刮奖区银粉涂层、35% 自动揭晓、刮擦音效。
  * 这个页面只负责「抽卡 / 揭晓 / 同步」这三件事。
  */
 
@@ -1990,10 +1990,13 @@ export default function CouplePage() {
 
   /* ------------------------------ 揭晓动画 ------------------------------ */
   const [loveReveal, setLoveReveal] = useState(false)
+  /** 情话与爱心树同步解锁后的出现动画（关闭全屏庆祝后播放） */
+  const [unlockBloom, setUnlockBloom] = useState(false)
   const [quizReveal, setQuizReveal] = useState(false)
   const [noticeQuiz, setNoticeQuiz] = useState<CoupleQuizHistoryRow | null>(null)
   const [noticeQuizLoading, setNoticeQuizLoading] = useState(false)
   const lovePrevRef = useRef<boolean | null>(null)
+  const loveUnlockedRef = useRef(false)
 
   /* 催对方打卡：我已打完三餐、对方还没打完时可发一条铃铛提醒，60 秒内只催一次 */
   const [mealNudgeCooldown, setMealNudgeCooldown] = useState(false)
@@ -2014,6 +2017,7 @@ export default function CouplePage() {
   useEffect(() => {
     const prev = lovePrevRef.current
     lovePrevRef.current = loveUnlocked
+    loveUnlockedRef.current = loveUnlocked
     if (prev !== null && loveUnlocked && !prev && loveSeenKey && readCache<string | null>(loveSeenKey, null) !== todayStr()) {
       setLoveReveal(true)
       if (memberId && friendId) {
@@ -2684,6 +2688,11 @@ export default function CouplePage() {
     if (!ok) loveTreeLoadedRef.current = false
   }, [memberId, friendId, reloadLoveTree])
 
+  // 解锁的那一刻补拉一次树的历史：未解锁时不会请求，解锁后立即与情话同步呈现
+  useEffect(() => {
+    if (loveUnlocked && activeModule === 'love') void loadLoveTreeOnce()
+  }, [loveUnlocked, activeModule, loadLoveTreeOnce])
+
   /** 应用远端同步抉择会话：双方永远基于同一行数据作答 */
   const applyQuizRow = useCallback(
     (row: CoupleQuizRow | null) => {
@@ -2830,7 +2839,8 @@ export default function CouplePage() {
       throttled('wedding', () => reloadWedding(true))
     } else if (m === 'love') {
       throttled('meals', reloadMeals)
-      void loadLoveTreeOnce()
+      // 未解锁时不拉爱心树数据，也不渲染 3D 画布
+      if (loveUnlockedRef.current) void loadLoveTreeOnce()
     }
     // 停在入口页：只刷新卡片计数（4 个 count 请求，正文一概不下载）
     else throttled('gridCounts', reloadGridCounts)
@@ -2878,7 +2888,7 @@ export default function CouplePage() {
       void reloadWedding(weddingLoaded ? undefined : true)
     } else if (m === 'love') {
       void reloadMeals()
-      void loadLoveTreeOnce()
+      if (loveUnlockedRef.current) void loadLoveTreeOnce()
     }
   }, [activeModule, ready, reloadWishes, reloadMessages, reloadQuiz, reloadTruthHistory, reloadBoard, reloadBoardHistory, reloadMines, reloadMinesHistory, reloadWufu, reloadWufuHistory, reloadGomoku, reloadGomokuHistory, reloadWatermelon, reloadWatermelonLogs, reloadDice, reloadDiceHistory, reloadCountdown, runScratchGateCheck, reloadWedding, reloadMeals, loadLoveTreeOnce, boardLoaded, minesLoaded, wufuLoaded, gomokuLoaded, diceLoaded, countdownLoaded, scratchLoaded, weddingLoaded])
 
@@ -3025,7 +3035,7 @@ export default function CouplePage() {
       void reloadTruthHistory()
     } else if (activeModuleRef.current === 'love') {
       void reloadMeals()
-      void loadLoveTreeOnce()
+      if (loveUnlockedRef.current) void loadLoveTreeOnce()
     } else if (activeModuleRef.current === 'capsule' || activeModuleRef.current === 'topics') {
       // 按模块按需拉取的补全分支：这两个模块复用备婚 jsonb，首次进入必须加载
       void reloadWedding()
@@ -4738,7 +4748,7 @@ export default function CouplePage() {
     }
   }
 
-  /** 刮开自己的票揭晓：刮满 40% 自动触发；记录里写「谁刮的 + 结果」，双方都看得到 */
+  /** 刮开自己的票揭晓：刮满 35% 自动触发；记录里写「谁刮的 + 结果」，双方都看得到 */
   const revealScratch = async () => {
     if (!memberId || !friendId || scratchSaving) return
     if (!scratchUnlocked) return openScratchGate()
@@ -7514,13 +7524,15 @@ export default function CouplePage() {
           )}
           </Suspense>
 
-      {activeModule === 'love' ? <>
-      {/* 今日专属情话：双方三餐打卡完毕才解锁，两边看到同一句 */}
+      {activeModule === 'love' && (
+      /* 情话与爱心树同一模块：两人今日三餐全部打卡后同步解锁，未解锁时树完全不渲染 */
       <section id="couple-active-module" className={`card space-y-3${moduleFocus ? ' module-focus' : ''}`}>
         <div className="flex min-w-0 items-start justify-between gap-2">
           <div className="min-w-0 flex-1">
-            <h3 className="break-words font-semibold">💌今日专属情话</h3>
-            <p className="text-[11px] text-slate-400">🔐完成今日三餐打卡，情话同时解锁</p>
+            <h3 className="break-words font-semibold">💌 情话与爱心树</h3>
+            <p className="text-[11px] text-slate-400">
+              {loveUnlocked ? '今日三餐打卡齐，情话与爱心树已同步解锁' : '🔐 两人完成今日三餐打卡，同步解锁情话与爱心树'}
+            </p>
           </div>
           <span
             className={`chip shrink-0 ${
@@ -7529,20 +7541,33 @@ export default function CouplePage() {
                 : 'border-slate-200 bg-slate-50 text-slate-400'
             }`}
           >
-            {loveUnlocked ? '🔓' : '🔒'}
+            {loveUnlocked ? '🔓 已解锁' : '🔒 未解锁'}
           </span>
         </div>
-        {loveUnlocked ? (
-          <div className="animate-pop-in rounded-2xl bg-gradient-to-r from-rose-50 to-orange-50 p-5 text-center text-base leading-relaxed text-rose-700">
+
+        {/* 今日情话：未解锁时高斯模糊，完全看不出文字，不剧透 */}
+        <div
+          className={`rounded-2xl p-5 text-center text-base leading-relaxed ${
+            loveUnlocked
+              ? `bg-gradient-to-r from-rose-50 to-orange-50 text-rose-700${unlockBloom ? ' animate-unlock-bloom' : ''}`
+              : 'relative overflow-hidden bg-slate-50'
+          }`}
+        >
+          <span className={loveUnlocked ? '' : 'love-locked-blur'} aria-hidden={!loveUnlocked}>
             “{loveMessage}”
-          </div>
-        ) : (
+          </span>
+          {!loveUnlocked && (
+            <span className="mt-2 block text-[11px] text-slate-400">完成两人三餐打卡后揭晓这句情话</span>
+          )}
+        </div>
+
+        {!loveUnlocked && (
           <div className="space-y-2 rounded-2xl bg-slate-50 p-4">
             <MealCheck label="我的打卡" list={myMeals} />
             {friendId ? (
               <MealCheck label={`${friendName}的打卡`} list={peerMeals} />
             ) : (
-              <p className="text-center text-[11px] text-slate-400">先添加好友，才能一起解锁情话哦</p>
+              <p className="text-center text-[11px] text-slate-400">先添加好友，才能一起解锁情话和爱心树哦</p>
             )}
             {mealDone(myMeals) < REQUIRED_SLOTS.length ? (
               <button className="btn-soft w-full" onClick={() => navigate('/meals')}>
@@ -7561,76 +7586,77 @@ export default function CouplePage() {
             )}
           </div>
         )}
-      </section>
 
-      {/* 🌳 爱心树：树冠看连续天数（断签会凋零），树干看累计浇水（只增不减） */}
-      <section className="card space-y-3">
-        <div className="flex min-w-0 items-start justify-between gap-2">
-          <div className="min-w-0 flex-1">
-            <h3 className="break-words font-semibold">🌳我们的爱心树</h3>
-            <p className="text-[11px] text-slate-400">每天两人都打完三餐，就能给树浇两次水</p>
-          </div>
-          <span className="chip shrink-0 border-rose-200 bg-rose-50 text-rose-600">连续 {treeStreak} 天</span>
-        </div>
-
-        <Suspense fallback={<div className="flex h-40 items-center justify-center text-xs text-slate-400">加载中…</div>}>
-          <LoveTree
-            streak={treeStreak}
-            water={treeWater}
-            wateredMine={treeWateredMine}
-            wateredPeer={treeWateredPeer}
-            memberId={memberId}
-            friendId={friendId}
-          />
-        </Suspense>
-
-        <div className="space-y-2 rounded-xl bg-slate-50 p-3">
-          <div className="flex items-center justify-between gap-2">
-            <span className="min-w-0 truncate text-sm font-semibold text-slate-700">
-              {treeStage.emoji} {treeStage.name}
-            </span>
-            <span className="shrink-0 text-[11px] text-slate-400">
-              {treeNext && treeNextGap !== null ? `再浇 ${treeNextGap} 次水 → ${treeNext.name}` : '已经长到最高阶段'}
-            </span>
-          </div>
-          <div className="h-1.5 overflow-hidden rounded-full bg-white">
-            <div
-              className="h-full rounded-full bg-gradient-to-r from-rose-400 to-pink-500 transition-all duration-500"
-              style={{ width: `${Math.round(treeProgress * 100)}%` }}
-            />
-          </div>
-          <p className="text-[11px] leading-relaxed text-slate-400">
-            {treeDormant
-              ? '连续中断了，叶子掉了一大半 —— 树还在这儿，也已经长这么大了，重新连起来就又会枝繁叶茂。'
-              : treeStage.hint}
-          </p>
-        </div>
-
-        {/* 今日浇水：两滴水，谁打完三餐谁那滴就亮起来往下落 */}
-        <div className="flex gap-2">
-          {(
-            [
-              { label: '我', on: treeWateredMine },
-              { label: friendName || 'TA', on: treeWateredPeer },
-            ] as const
-          ).map(({ label, on }, i) => (
-            <div
-              key={i}
-              className={`flex min-w-0 flex-1 items-center justify-center gap-1 rounded-xl px-2 py-2 text-[11px] ${
-                on ? 'bg-sky-50 text-sky-600' : 'bg-slate-50 text-slate-400'
-              }`}
-            >
-              <span className="shrink-0">{on ? '💧' : '🍃'}</span>
-              <span className="min-w-0 truncate">{label}今日{on ? '已浇水' : '还没浇水'}</span>
+        {/* 🌳 爱心树：仅解锁后挂载，不渲染 3D 画布与数据请求，节省资源 */}
+        {loveUnlocked && (
+          <div className={`space-y-3 border-t border-slate-100 pt-3${unlockBloom ? ' animate-unlock-bloom' : ''}`}>
+            <div className="flex min-w-0 items-start justify-between gap-2">
+              <div className="min-w-0 flex-1">
+                <h4 className="break-words font-semibold">🌳 我们的爱心树</h4>
+                <p className="text-[11px] text-slate-400">每天两人都打完三餐，就能给树浇两次水</p>
+              </div>
+              <span className="chip shrink-0 border-rose-200 bg-rose-50 text-rose-600">连续 {treeStreak} 天</span>
             </div>
-          ))}
-        </div>
-        <p className="text-center text-[11px] text-slate-400">
-          累计浇水 {treeWater} 次 · 树的大小和阶段都按它算，不会因断签倒退
-        </p>
-      </section>
 
-      </> : null}
+            <Suspense fallback={<div className="flex h-40 items-center justify-center text-xs text-slate-400">加载中…</div>}>
+              <LoveTree
+                streak={treeStreak}
+                water={treeWater}
+                wateredMine={treeWateredMine}
+                wateredPeer={treeWateredPeer}
+                memberId={memberId}
+                friendId={friendId}
+              />
+            </Suspense>
+
+            <div className="space-y-2 rounded-xl bg-slate-50 p-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="min-w-0 truncate text-sm font-semibold text-slate-700">
+                  {treeStage.emoji} {treeStage.name}
+                </span>
+                <span className="shrink-0 text-[11px] text-slate-400">
+                  {treeNext && treeNextGap !== null ? `再浇 ${treeNextGap} 次水 → ${treeNext.name}` : '已经长到最高阶段'}
+                </span>
+              </div>
+              <div className="h-1.5 overflow-hidden rounded-full bg-white">
+                <div
+                  className="h-full rounded-full bg-gradient-to-r from-rose-400 to-pink-500 transition-all duration-500"
+                  style={{ width: `${Math.round(treeProgress * 100)}%` }}
+                />
+              </div>
+              <p className="text-[11px] leading-relaxed text-slate-400">
+                {treeDormant
+                  ? '连续中断了，叶子掉了一大半 —— 树还在这儿，也已经长这么大了，重新连起来就又会枝繁叶茂。'
+                  : treeStage.hint}
+              </p>
+            </div>
+
+            {/* 今日浇水：两滴水，谁打完三餐谁那滴就亮起来往下落 */}
+            <div className="flex gap-2">
+              {(
+                [
+                  { label: '我', on: treeWateredMine },
+                  { label: friendName || 'TA', on: treeWateredPeer },
+                ] as const
+              ).map(({ label, on }, i) => (
+                <div
+                  key={i}
+                  className={`flex min-w-0 flex-1 items-center justify-center gap-1 rounded-xl px-2 py-2 text-[11px] ${
+                    on ? 'bg-sky-50 text-sky-600' : 'bg-slate-50 text-slate-400'
+                  }`}
+                >
+                  <span className="shrink-0">{on ? '💧' : '🍃'}</span>
+                  <span className="min-w-0 truncate">{label}今日{on ? '已浇水' : '还没浇水'}</span>
+                </div>
+              ))}
+            </div>
+            <p className="text-center text-[11px] text-slate-400">
+              累计浇水 {treeWater} 次 · 树的大小和阶段都按它算，不会因断签倒退
+            </p>
+          </div>
+        )}
+      </section>
+      )}
 
       {activeModule === 'wish' ? <>
       {/* 秘密心愿池：好友双方共享，抽签结果双方同步 */}
@@ -7981,10 +8007,10 @@ export default function CouplePage() {
             </span>
           ))}
           <div className="animate-pop-in relative w-full max-w-sm rounded-3xl bg-white/95 p-7 text-center shadow-2xl">
-            <div className="animate-heart text-4xl">💌</div>
-            <div className="mt-2 text-xs font-medium tracking-widest text-rose-400">今日专属情话已解锁</div>
+            <div className="animate-heart text-4xl">💌🌳</div>
+            <div className="mt-2 text-xs font-medium tracking-widest text-rose-400">今日情话与爱心树已同步解锁</div>
             <p className="mt-4 text-lg font-semibold leading-relaxed text-rose-700">“{loveMessage}”</p>
-            
+
             <button
               className="btn-primary mt-5 w-full"
               onClick={() => {
@@ -7996,6 +8022,9 @@ export default function CouplePage() {
                   }
                 }
                 setLoveReveal(false)
+                // 关闭庆祝后，情话与爱心树同时播放出现动画，强化同步解锁的观感
+                setUnlockBloom(true)
+                window.setTimeout(() => setUnlockBloom(false), 1200)
               }}
             >
               收下这份甜蜜 💖

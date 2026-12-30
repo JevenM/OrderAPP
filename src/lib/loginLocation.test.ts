@@ -27,9 +27,9 @@ const row = (patch: Partial<LoginLocationRow>): LoginLocationRow => ({
 })
 
 describe('登录位置采集', () => {
-  it('登录态每小时采一次，100 米内视为同一个点', () => {
+  it('登录态每小时采一次，50 米内视为同一个点', () => {
     expect(LOGIN_LOCATION_INTERVAL_MS).toBe(60 * 60 * 1000)
-    expect(LOGIN_POINT_SAME_PLACE_METERS).toBe(100)
+    expect(LOGIN_POINT_SAME_PLACE_METERS).toBe(50)
   })
 
   it('坐标校验覆盖 NaN / 超界 / 负精度 / 异常大精度', () => {
@@ -72,15 +72,15 @@ describe('登录位置采集', () => {
 })
 
 describe('同一处重复采点合并', () => {
-  // 0.001 度纬度 ≈ 111 米，0.0008 ≈ 89 米
+  // 0.001 度纬度 ≈ 111 米，0.0004 ≈ 44 米
   const near = (delta: number) => ({ latitude: 39.9042 + delta })
 
-  it('同一天 100 米内的多次采集只留一个点，时间与精度取最新', () => {
+  it('同一天 50 米内的多次采集只留一个点，时间与精度取最新', () => {
     const at = (h: number) => new Date(2026, 11, 5, h).toISOString()
     const rows = [
       row({ id: 'a', event_key: 'B:1', accuracy: 30, client_at: at(9), captured_at: at(9) }),
       row({ id: 'b', event_key: 'B:2', ...near(0.0002), accuracy: 12, client_at: at(10), captured_at: at(10) }),
-      row({ id: 'c', event_key: 'B:3', ...near(0.0008), accuracy: 8, client_at: at(11), captured_at: at(11) }),
+      row({ id: 'c', event_key: 'B:3', ...near(0.0004), accuracy: 8, client_at: at(11), captured_at: at(11) }),
     ]
     const merged = mergeNearbyLoginPoints(rows)
     expect(merged).toHaveLength(1)
@@ -91,7 +91,7 @@ describe('同一处重复采点合并', () => {
     expect(merged[0].accuracy).toBe(8)
   })
 
-  it('超过 100 米就是另一个地方，各留一个点', () => {
+  it('超过 50 米就是另一个地方，各留一个点', () => {
     const rows = [
       row({ id: 'home', event_key: 'B:1' }),
       row({ id: 'nearby', event_key: 'B:2', ...near(0.001) }),

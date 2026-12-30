@@ -60,7 +60,7 @@ export interface ModuleDef {
  * - App.tsx 的「更新日志 / 关于我们」入口同样受此开关控制
  */
 export const MODULE_DEFS: ModuleDef[] = [
-  { key: 'love', icon: '💌', title: '今日情话', desc: '完成三餐打卡解锁的每日情话', group: 'couple' },
+  { key: 'love', icon: '💌', title: '情话与爱心树', desc: '两人三餐打卡齐后同步解锁今日情话与爱心树', group: 'couple' },
   { key: 'wish', icon: '🎁', title: '秘密心愿', desc: '互写心愿、拆心愿', group: 'couple' },
   { key: 'chat', icon: '💬', title: '甜蜜留言', desc: '两人专属留言板', group: 'couple' },
   { key: 'quiz', icon: '💞', title: '同步抉择', desc: '同一道题各自作答、看默契', group: 'couple' },

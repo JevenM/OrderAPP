@@ -335,8 +335,8 @@ export const SCRATCH_CELL_COUNT = 9
 /** 号码取值范围：0 ~ SCRATCH_CELL_MAX（含） */
 export const SCRATCH_CELL_MAX = 9
 
-/** 单格刮开多少比例算「这格刮开了」 */
-export const CELL_REVEAL_RATIO = 0.4
+/** 单格刮开多少比例算「这格刮开了」：35% 即揭晓 */
+export const CELL_REVEAL_RATIO = 0.35
 
 /** 相加凑数：目标和范围；所有刮开数字严格小于目标和，目标和绝不小于任何已刮开的数字 */
 export const SCRATCH_SUM_TARGET_MIN = 15
