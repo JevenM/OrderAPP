@@ -4,7 +4,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useToast } from '../components/Toast'
 import Pager from '../components/Pager'
 import DateField from '../components/DateField'
-import { PageFallback, SkeletonList } from '../components/States'
+import { ModuleFallback, SkeletonList } from '../components/States'
 import { Modal, useConfirm } from '../components/Modal'
 import CoupleModuleGrid from '../components/couple/CoupleModuleGrid'
 import WarmthCard from '../components/couple/WarmthCard'
@@ -175,7 +175,9 @@ const PuzzleBoard = lazy(() => import('../components/couple/PuzzleBoard'))
 const PointShop = lazy(() => import('../components/couple/PointShop'))
 const DishRankBoard = lazy(() => import('../components/couple/DishRankBoard'))
 const LocationTrackPage = lazy(() => import('./LocationTrackPage'))
-const LazyFallback = <PageFallback compact />
+/** 子模块与懒加载区块统一占位：与真实卡片同轮廓，避免切换时跳版 */
+const LazyFallback = <ModuleFallback />
+const ScratchTicketFallback = <ModuleFallback variant="ticket" />
 import {
   LOVE_TREE_LOOKBACK,
   isDormantTree,
@@ -5024,6 +5026,8 @@ export default function CouplePage() {
         </div>
       )}
 
+      {/* key 随模块切换：进入子模块与返回入口统一播放柔和入场，避免画面突变 */}
+      <div key={activeModule ?? 'home'} className="animate-view-in">
       {!activeModule ? (
         /* 互动模块按分类分组：模块多了以后平铺要下拉很久，切成五段好找也好认。
            顶部先放温度计：进互动页第一眼看到「我们最近怎么样」，点一下才展开明细 */
@@ -7082,9 +7086,10 @@ export default function CouplePage() {
 
           {/* 重组件区：刮刮乐 + 全部游戏均已 lazy，统一 Suspense 边界 */}
           <Suspense fallback={LazyFallback}>
-          {/* 🎫 情侣刮刮乐 */}
-          {activeModule === 'scratch' && (
-            <section id="couple-active-module" className={`card space-y-4${moduleFocus ? ' module-focus' : ''}`}>
+          {/* 🎫 情侣刮刮乐：数据未就绪先显示同轮廓骨架，再柔和淡入真实票面 */}
+          {activeModule === 'scratch' && !scratchLoaded && <ModuleFallback variant="scratch" />}
+          {activeModule === 'scratch' && scratchLoaded && (
+            <section id="couple-active-module" className={`card animate-view-in space-y-4${moduleFocus ? ' module-focus' : ''}`}>
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <h3 className="font-semibold">🎫 情侣刮刮乐</h3>
@@ -7221,21 +7226,24 @@ export default function CouplePage() {
                           : '逐格刮开，按票面规则兑奖'}
                       </span>
                     </div>
-                    {/* key 用票 id：换新票时整张票重建，涂层才会重新铺满，不会沿用上一张刮过的状态 */}
-                    <ScratchTicket
-                      key={mine.id}
-                      theme={theme}
-                      ticketNo={mine.ticket_no || fallbackTicketNo(mine.id, theme)}
-                      tier={tier}
-                      prize={mine.prize}
-                      revealed={!!mine.revealed_at}
-                      onReveal={() => void revealScratch()}
-                      lucky={mine.lucky}
-                      play={mine.play}
-                      rule={mine.rule}
-                      targetSymbol={mine.targetSymbol}
-                      cells={mine.cells}
-                    />
+                    {/* key 用票 id：换新票时整张票重建，涂层才会重新铺满，不会沿用上一张刮过的状态；
+                        独立 Suspense 边界：票面组件加载时只替换票面区域，整个刮刮乐区块不闪退 */}
+                    <Suspense fallback={ScratchTicketFallback}>
+                      <ScratchTicket
+                        key={mine.id}
+                        theme={theme}
+                        ticketNo={mine.ticket_no || fallbackTicketNo(mine.id, theme)}
+                        tier={tier}
+                        prize={mine.prize}
+                        revealed={!!mine.revealed_at}
+                        onReveal={() => void revealScratch()}
+                        lucky={mine.lucky}
+                        play={mine.play}
+                        rule={mine.rule}
+                        targetSymbol={mine.targetSymbol}
+                        cells={mine.cells}
+                      />
+                    </Suspense>
                     {mine.revealed_at ? (
                       <button
                         type="button"
@@ -7272,21 +7280,23 @@ export default function CouplePage() {
                       <span className="text-xs font-semibold text-slate-500">👀 {friendName} 的刮刮乐</span>
                       <span className="text-[10px] text-slate-400">{theirs.revealed_at ? '已开奖' : '等 TA 亲自刮开'}</span>
                     </div>
-                    <ScratchTicket
-                      key={theirs.id}
-                      theme={theme}
-                      ticketNo={theirs.ticket_no || fallbackTicketNo(theirs.id, theme)}
-                      tier={tierOf(theirs)}
-                      prize={theirs.prize}
-                      revealed={!!theirs.revealed_at}
-                      onReveal={() => undefined}
-                      locked={!theirs.revealed_at}
-                      lucky={theirs.lucky}
-                      play={theirs.play}
-                      rule={theirs.rule}
-                      targetSymbol={theirs.targetSymbol}
-                      cells={theirs.cells}
-                    />
+                    <Suspense fallback={ScratchTicketFallback}>
+                      <ScratchTicket
+                        key={theirs.id}
+                        theme={theme}
+                        ticketNo={theirs.ticket_no || fallbackTicketNo(theirs.id, theme)}
+                        tier={tierOf(theirs)}
+                        prize={theirs.prize}
+                        revealed={!!theirs.revealed_at}
+                        onReveal={() => undefined}
+                        locked={!theirs.revealed_at}
+                        lucky={theirs.lucky}
+                        play={theirs.play}
+                        rule={theirs.rule}
+                        targetSymbol={theirs.targetSymbol}
+                        cells={theirs.cells}
+                      />
+                    </Suspense>
                   </div>
                 )
               })()}
@@ -7598,7 +7608,7 @@ export default function CouplePage() {
               <span className="chip shrink-0 border-rose-200 bg-rose-50 text-rose-600">连续 {treeStreak} 天</span>
             </div>
 
-            <Suspense fallback={<div className="flex h-40 items-center justify-center text-xs text-slate-400">加载中…</div>}>
+            <Suspense fallback={<div className="skeleton h-56 w-full animate-fade rounded-2xl" aria-label="加载中" role="status" />}>
               <LoveTree
                 streak={treeStreak}
                 water={treeWater}
@@ -7992,6 +8002,7 @@ export default function CouplePage() {
       )}
       </>
     )}
+      </div>
 
       {/* 情话揭晓动画：双方三餐打卡齐的那一刻同时绽放 */}
       {activeModule === 'love' && loveReveal && (

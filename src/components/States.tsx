@@ -147,10 +147,73 @@ export function PageFallback({ compact = false }: { compact?: boolean }) {
   }
   // 外层 main 已统一提供 px-4 py-4：这里不再垫边距，否则骨架比真实页窄/宽导致切页横跳
   return (
-    <div className="space-y-4" aria-label="加载中" role="status">
+    <div className="animate-fade space-y-4" aria-label="加载中" role="status">
       <div className="skeleton h-4 w-24 rounded-full bg-brand-100" />
       <div className="skeleton h-24 rounded-2xl bg-brand-50" />
       <div className="skeleton h-24 rounded-2xl bg-brand-50" />
     </div>
+  )
+}
+
+/**
+ * 子模块 / 懒加载区块骨架：轮廓贴近真实内容（票面为 2:3、刮刮乐含 4 格主题选择），
+ * 让首次进入先有柔和占位，再淡入真实 UI，避免内容突然撑开或闪烁。
+ */
+export function ModuleFallback({ variant = 'default' }: { variant?: 'default' | 'ticket' | 'scratch' }) {
+  if (variant === 'ticket') {
+    return (
+      <div className="animate-fade space-y-2" aria-label="加载中" role="status">
+        <div className="card space-y-2 p-3">
+          <div className="skeleton h-4 w-24 rounded-full" />
+          <div className="skeleton h-2.5 w-40 rounded-full" />
+        </div>
+        <div className="skeleton aspect-[2/3] w-full rounded-2xl" />
+        <div className="card space-y-1.5 p-3">
+          <div className="skeleton h-3 w-20 rounded-full" />
+          <div className="skeleton h-2.5 w-full rounded-full" />
+        </div>
+      </div>
+    )
+  }
+
+  if (variant === 'scratch') {
+    return (
+      <section className="card animate-fade space-y-4" aria-label="加载中" role="status">
+        <div className="flex items-start justify-between gap-3">
+          <div className="space-y-2">
+            <div className="skeleton h-4 w-28 rounded-full" />
+            <div className="skeleton h-2.5 w-44 rounded-full" />
+          </div>
+          <div className="skeleton h-8 w-9 rounded-lg" />
+        </div>
+        <div className="space-y-2">
+          <div className="skeleton h-3 w-16 rounded-full" />
+          <div className="grid grid-cols-4 gap-1.5">
+            {[0, 1, 2, 3].map((i) => (
+              <div key={i} className="skeleton h-14 rounded-xl" />
+            ))}
+          </div>
+        </div>
+        <ModuleFallback variant="ticket" />
+      </section>
+    )
+  }
+
+  return (
+    <section className="card animate-fade space-y-3" aria-label="加载中" role="status">
+      <div className="flex items-start justify-between gap-2">
+        <div className="space-y-2">
+          <div className="skeleton h-4 w-28 rounded-full" />
+          <div className="skeleton h-2.5 w-44 rounded-full" />
+        </div>
+        <div className="skeleton h-6 w-16 rounded-full" />
+      </div>
+      <div className="skeleton h-28 w-full rounded-2xl" />
+      <div className="space-y-2">
+        <div className="skeleton h-3 w-full rounded-full" />
+        <div className="skeleton h-3 w-2/3 rounded-full" />
+      </div>
+      <div className="skeleton h-9 w-full rounded-xl" />
+    </section>
   )
 }

@@ -99,8 +99,13 @@ export default {
           '55%': { transform: 'scaleY(1.08)', opacity: '1' },
           '100%': { transform: 'scaleY(1)', opacity: '1' },
         },
+        'view-in': {
+          from: { opacity: '0', transform: 'translateY(8px) scale(0.992)' },
+          to: { opacity: '1', transform: 'translateY(0) scale(1)' },
+        },
       },
       animation: {
+        'view-in': 'view-in .36s cubic-bezier(.22,1,.36,1) both',
         fade: 'fade .28s ease-out both',
         page: 'fade-up .34s cubic-bezier(.22,1,.36,1) both',
         'fade-up': 'fade-up .34s cubic-bezier(.22,1,.36,1) both',

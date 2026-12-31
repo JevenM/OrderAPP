@@ -64,10 +64,12 @@ export default function DiningPage() {
       </div>
 
       <Suspense fallback={<PageFallback />}>
-        {tab === 'order' && <OrderPage />}
-        {tab === 'meals' && <MealLogPage />}
-        {tab === 'feed' && <FeedPage />}
-        {tab === 'orders' && <OrdersPage />}
+        <div key={tab} className="animate-view-in">
+          {tab === 'order' && <OrderPage />}
+          {tab === 'meals' && <MealLogPage />}
+          {tab === 'feed' && <FeedPage />}
+          {tab === 'orders' && <OrdersPage />}
+        </div>
       </Suspense>
     </div>
   )

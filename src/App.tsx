@@ -482,7 +482,7 @@ function Layout() {
 
       {/* key 让每次切页都重新播一次入场动画；Suspense 放在 Outlet 外层，
           这样按需加载新页面时导航栏和顶栏不消失，只有内容区出骨架 */}
-      <main key={pathname} className="flex-1 px-4 py-4">
+      <main key={pathname} className="animate-view-in flex-1 px-4 py-4">
         <Suspense fallback={<PageFallback />}>
           <Outlet />
         </Suspense>

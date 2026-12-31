@@ -106,91 +106,128 @@ export default function Login() {
   }
 
   return (
-    <div className="mx-auto flex min-h-screen max-w-md animate-page flex-col justify-center gap-4 px-6 py-10">
-      <div className="text-center">
-        <div className="animate-float text-5xl">🍱</div>
-        <h1 className="mt-3 text-xl font-semibold text-brand-600">{APP_TITLE}</h1>
-        {/* <p className="mt-1 text-sm text-slate-500">点菜下单 · 一日三餐记录</p> */}
-      </div>
+    <div className="relative mx-auto flex min-h-screen w-full max-w-md animate-page flex-col justify-center overflow-hidden px-5 py-10">
+      {/* 柔和背景光晕，让登录页有层次但不喧宾夺主 */}
+      <div
+        className="pointer-events-none absolute -top-24 left-1/2 h-72 w-72 -translate-x-1/2 rounded-full opacity-35 blur-3xl"
+        style={{ background: 'radial-gradient(circle, rgb(var(--brand-500) / 0.55), transparent 70%)' }}
+        aria-hidden
+      />
 
-      <div className="card space-y-4">
-        <div>
-          {/* <label className="mb-1 block text-xs text-slate-500">邀请码</label> */}
-          <div className="relative">
-            <input
-              className="input pr-16"
-              type={showCode ? 'text' : 'password'}
-              autoComplete="current-password"
-              autoCapitalize="off"
-              autoCorrect="off"
-              spellCheck={false}
-              value={code}
-              placeholder="输入你的邀请码"
-              onChange={(e) => {
-                setCode(e.target.value)
-                setErr('')
-                setProbe('')
-              }}
-              onKeyDown={(e) => e.key === 'Enter' && submit()}
-            />
-            <button
-              type="button"
-              className="absolute inset-y-0 right-0 flex min-h-10 items-center px-3 text-xs text-slate-400"
-              onClick={() => setShowCode((v) => !v)}
-            >
-              {showCode ? '隐藏' : '显示'}
-            </button>
+      <div className="relative space-y-6">
+        {/* 品牌区：图标徽章 + 标题 + 细分割线 */}
+        <div className="flex flex-col items-center text-center">
+          <div className="animate-float grid h-16 w-16 place-items-center rounded-2xl bg-gradient-to-br from-brand-500 to-rose-400 text-3xl shadow-lg shadow-brand-500/30 ring-1 ring-white/40">
+            <span aria-hidden>🍱</span>
           </div>
-          <label className="mt-2 flex min-h-10 cursor-pointer items-center gap-2 text-xs text-slate-500">
-            <input
-              type="checkbox"
-              className="h-4 w-4 shrink-0 accent-rose-500"
-              checked={remember}
-              onChange={(e) => setRemember(e.target.checked)}
-            />
-            记住此设备（闲置退出后免输）
-          </label>
+          <h1 className="mt-4 text-2xl font-bold tracking-tight text-slate-800 dark:text-slate-100">{APP_TITLE}</h1>
+          <div className="mt-2 h-0.5 w-10 rounded-full bg-gradient-to-r from-brand-400 to-rose-400" aria-hidden />
         </div>
 
-        {idleNotice && (
-          <div className="animate-fade rounded-xl bg-warn-50 p-2.5">
-            <p className="text-xs leading-relaxed text-warn-700">⏱️ {idleNotice}</p>
-          </div>
-        )}
-
-        {err && (
-          <div className="animate-fade rounded-xl bg-danger-50 p-2.5">
-            <p className="whitespace-pre-line text-xs leading-relaxed text-danger-600">{err}</p>
-            <div className="mt-2 flex gap-2">
-              <button className="btn-ghost px-2 py-1 text-2xs" disabled={probing || busy} onClick={() => void submit()}>
-                重试
-              </button>
-              <button className="btn-ghost px-2 py-1 text-2xs" disabled={probing} onClick={() => void runProbe()}>
-                {probing ? '自检中…' : '网络自检'}
+        <div className="card space-y-4 p-6 shadow-[0_18px_48px_-24px_rgb(var(--brand-500)/0.35)] sm:p-7">
+          {/* 邀请码输入框：左侧密钥图标 + 右侧严格垂直居中的显示/隐藏切换 */}
+          <div>
+            <label htmlFor="invite-code" className="mb-1.5 block text-xs font-medium text-slate-500 dark:text-slate-400">
+              邀请码
+            </label>
+            <div className="relative">
+              <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden>
+                <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+                  <circle cx="7.2" cy="7.2" r="3.2" />
+                  <path d="M9.6 9.6l6.2 6.2M13.4 13.4l1.6-1.6M15 15l1.6-1.6" />
+                </svg>
+              </span>
+              <input
+                id="invite-code"
+                className="input h-11 pl-10 pr-16 text-sm transition-shadow focus:ring-2 focus:ring-brand-200/70 dark:focus:ring-brand-500/30"
+                type={showCode ? 'text' : 'password'}
+                autoComplete="current-password"
+                autoCapitalize="off"
+                autoCorrect="off"
+                spellCheck={false}
+                value={code}
+                placeholder="输入你的邀请码"
+                onChange={(e) => {
+                  setCode(e.target.value)
+                  setErr('')
+                  setProbe('')
+                }}
+                onKeyDown={(e) => e.key === 'Enter' && submit()}
+              />
+              <button
+                type="button"
+                className="absolute right-1.5 top-1/2 flex h-8 -translate-y-1/2 items-center rounded-lg px-2.5 text-xs font-medium text-slate-400 transition-colors hover:bg-slate-100 hover:text-brand-600 dark:hover:bg-slate-700/60 dark:hover:text-brand-300"
+                onClick={() => setShowCode((v) => !v)}
+                aria-label={showCode ? '隐藏邀请码' : '显示邀请码'}
+              >
+                {showCode ? '隐藏' : '显示'}
               </button>
             </div>
+
+            <label className="mt-3 flex cursor-pointer select-none items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+              <input
+                type="checkbox"
+                className="h-4 w-4 shrink-0 cursor-pointer rounded accent-rose-500"
+                checked={remember}
+                onChange={(e) => setRemember(e.target.checked)}
+              />
+              记住此设备（闲置退出后免输）
+            </label>
           </div>
-        )}
 
-        {probe && <p className="animate-fade whitespace-pre-line text-2xs leading-relaxed text-slate-500">🔍 {probe}</p>}
+          {idleNotice && (
+            <div className="animate-fade rounded-xl border border-warn-200/70 bg-warn-50 px-3 py-2.5 dark:bg-warn-500/10">
+              <p className="text-xs leading-relaxed text-warn-700 dark:text-warn-300">⏱️ {idleNotice}</p>
+            </div>
+          )}
 
-        <button className="btn-primary w-full py-2.5" disabled={busy || resuming} onClick={submit}>
-          {busy || resuming ? '进入中…' : '进 入'}
-        </button>
+          {err && (
+            <div className="animate-fade rounded-xl border border-danger-200/70 bg-danger-50 px-3 py-2.5 dark:bg-danger-500/10">
+              <p className="whitespace-pre-line text-xs leading-relaxed text-danger-600 dark:text-danger-300">{err}</p>
+              <div className="mt-2 flex gap-2">
+                <button className="btn-ghost px-2.5 py-1 text-2xs" disabled={probing || busy} onClick={() => void submit()}>
+                  重试
+                </button>
+                <button className="btn-ghost px-2.5 py-1 text-2xs" disabled={probing} onClick={() => void runProbe()}>
+                  {probing ? '自检中…' : '网络自检'}
+                </button>
+              </div>
+            </div>
+          )}
 
+          {probe && (
+            <p className="animate-fade whitespace-pre-line rounded-xl bg-slate-50 px-3 py-2 text-2xs leading-relaxed text-slate-500 dark:bg-slate-800/60 dark:text-slate-400">
+              🔍 {probe}
+            </p>
+          )}
 
-        {!configured && (
-          <p className="whitespace-pre-line rounded-xl bg-warn-50 p-2 text-2xs leading-relaxed text-warn-700">
-            {import.meta.env.DEV
-              ? '还没连上 Supabase：复制 .env.example 为 .env 并填入 VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY 后重启 npm run dev。'
-              : '服务暂时不可用，请稍后再试。'}
-          </p>
-        )}
+          <button
+            className="btn-primary h-11 w-full text-sm font-semibold tracking-wider shadow-sm shadow-brand-500/25"
+            disabled={busy || resuming}
+            onClick={submit}
+          >
+            {busy || resuming && (
+              <span
+                className="mr-2 inline-block h-3.5 w-3.5 animate-spin rounded-full border-2 border-white/40 border-t-white align-[-2px]"
+                aria-hidden
+              />
+            )}
+            {busy || resuming ? '进入中…' : '进 入'}
+          </button>
+
+          {!configured && (
+            <p className="whitespace-pre-line rounded-xl bg-warn-50 px-3 py-2 text-2xs leading-relaxed text-warn-700 dark:bg-warn-500/10 dark:text-warn-300">
+              {import.meta.env.DEV
+                ? '还没连上 Supabase：复制 .env.example 为 .env 并填入 VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY 后重启 npm run dev。'
+                : '服务暂时不可用，请稍后再试。'}
+            </p>
+          )}
+        </div>
+
+        <p className="px-2 text-center text-2xs leading-relaxed text-slate-400 dark:text-slate-500">
+          手机浏览器打开后，用「添加到主屏幕」即可像 APP 一样使用。
+        </p>
       </div>
-
-      <p className="px-2 text-center text-2xs leading-relaxed text-slate-400">
-        手机浏览器打开后，用「添加到主屏幕」即可像 APP 一样使用。
-      </p>
     </div>
   )
 }

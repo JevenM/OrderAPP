@@ -31,6 +31,8 @@ type ModalProps = {
   children: ReactNode
   /** 可选标题；给了就渲染统一的头部 */
   title?: string
+  /** 确认类弹窗底部已有「取消 / 确定」，隐藏右上角重复的关闭按钮 */
+  hideClose?: boolean
   /** z-index 层级，默认 100；永远高于顶栏(30)/底栏(20)/抽屉(60) */
   z?: number
   className?: string
@@ -38,7 +40,7 @@ type ModalProps = {
   origin?: ModalOrigin | null
 }
 
-export function Modal({ open, onClose, children, title, z = 100, className = '', origin = null }: ModalProps) {
+export function Modal({ open, onClose, children, title, hideClose = false, z = 100, className = '', origin = null }: ModalProps) {
   const closeRef = useRef(onClose)
   closeRef.current = onClose
 
@@ -150,9 +152,11 @@ export function Modal({ open, onClose, children, title, z = 100, className = '',
         {title && (
           <div className="flex shrink-0 items-center justify-between border-b border-brand-100 px-4 py-3">
             <h2 className="card-title">{title}</h2>
-            <button className="btn-ghost px-2 py-1 text-xs" onClick={onClose} aria-label="关闭">
-              关闭
-            </button>
+            {!hideClose && (
+              <button className="btn-ghost px-2 py-1 text-xs" onClick={onClose} aria-label="关闭">
+                关闭
+              </button>
+            )}
           </div>
         )}
         <div className="dialog-body">{children}</div>
@@ -228,7 +232,7 @@ export function ConfirmHost({ children }: { children: ReactNode }) {
   return (
     <ConfirmContext.Provider value={confirm}>
       {children}
-      <Modal open={open} onClose={cancel} title={view?.title ?? '请确认'}>
+      <Modal open={open} onClose={cancel} title={view?.title ?? '请确认'} hideClose>
         <div className="min-h-[7.5rem] px-4 py-5">
           {done ? (
             <div className="flex flex-col items-center justify-center gap-2.5 py-2">
