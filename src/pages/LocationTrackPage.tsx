@@ -241,11 +241,11 @@ export default function LocationTrackPage({ embedded = false, partnerName }: Pro
                 disabled={requesting}
                 onClick={() => void askPartnerCapture(true)}
               >
-                {requesting ? '请求中…' : '📍 刷新 TA 位置'}
+                {requesting ? '请求中…' : '📍 刷新'}
               </button>
             )}
             <span className="chip border-brand-200 bg-brand-50 text-brand-600">
-              {loading ? '加载中' : `${points.length} 个位置点`}
+              {loading ? '加载中' : `${points.length} 个位置`}
             </span>
           </div>
         </div>

@@ -5,9 +5,10 @@ import { requestNotifyPermission } from '../lib/notify'
 import { applyDark, applyTheme, readDark, readThemeId, THEMES, themeGradient } from '../lib/themes'
 import { SESSION_IDLE_TIMEOUT, useSession } from '../store/session'
 
-/** 管理员专用的聚合设置页（普通用户在顶栏已有个人资料 / 换肤入口，不再重复给这一页） */
+/** 个人偏好设置页（所有登录用户可用）：皮肤与深色模式按设备保存在本地，各人选各的，管理员不统一指定；位置可见管理卡片仅管理员可见 */
 export default function SettingsPage() {
-  const { logout } = useSession()
+  const { logout, role } = useSession()
+  const isAdmin = role === 'me'
   const toast = useToast()
   const confirm = useConfirm()
   const [themeId, setThemeId] = useState(readThemeId)
@@ -77,15 +78,17 @@ export default function SettingsPage() {
         </p>
       </section>
 
-      <section className="card space-y-3">
-        <div>
-          <h2 className="font-semibold">🔒 位置与轨迹</h2>
-          <p className="mt-0.5 text-xs text-slate-400">按情侣对设置单向可见，只有被授权方能看到对方的轨迹</p>
-        </div>
-        <a className="btn-ghost block w-full text-center" href="#/admin/location-visibility">
-          管理位置可见设置
-        </a>
-      </section>
+      {isAdmin && (
+        <section className="card space-y-3">
+          <div>
+            <h2 className="font-semibold">🔒 位置与轨迹（仅管理员）</h2>
+            <p className="mt-0.5 text-xs text-slate-400">按情侣对设置单向可见，只有被授权方能看到对方的轨迹</p>
+          </div>
+          <a className="btn-ghost block w-full text-center" href="#/admin/location-visibility">
+            管理位置可见设置
+          </a>
+        </section>
+      )}
 
       <section className="card space-y-3">
         <div>

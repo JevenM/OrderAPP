@@ -187,8 +187,8 @@ function Shell() {
               <Route path="/feed" element={role === 'her' ? <Navigate to="/dining?tab=feed" replace /> : <FeedPage />} />
               {ENABLE_FRIENDS && <Route path="/couple" element={<CouplePage />} />}
               <Route path="/location-track" element={<LocationTrackPage />} />
-              {/* 设置页只给管理员：里面是管理功能的聚合入口，普通用户在顶栏已有个人资料/换肤 */}
-              {isAdmin && <Route path="/settings" element={<SettingsPage />} />}
+              {/* 皮肤、深色模式与通知权限是个人偏好，所有登录用户都可进入设置；管理专属卡片在页内按角色隐藏 */}
+              <Route path="/settings" element={<SettingsPage />} />
               {isEnabled('about') && <Route path="/about" element={<AboutPage />} />}
               {isAdmin && <Route path="/admin" element={<AdminHome />} />}
               {isAdmin && <Route path="/admin/friendships" element={<AdminFriendships />} />}
@@ -441,9 +441,9 @@ function Layout() {
               </button>
               {menu === 'more' && (
                 <div className={PANEL_NARROW}>
-                  {/* 管理快捷入口统一收敛到「管理总览」，减少重复入口；通知权限与换肤在设置页 */}
+                  {/* 管理快捷入口收敛到管理总览；皮肤/深色/通知权限由每个人自己在设置里选（按设备保存） */}
                   {isAdmin && <MenuItem onClick={() => run(() => navigate('/admin'))}>🗂 管理总览</MenuItem>}
-                  {isAdmin && <MenuItem onClick={() => run(() => navigate('/settings'))}>⚙️ 设置</MenuItem>}
+                  <MenuItem onClick={() => run(() => navigate('/settings'))}>🎨 皮肤设置</MenuItem>
                   <MenuItem onClick={() => run(() => setProfileOpen(true))}>个人资料</MenuItem>
                   {isEnabled('changelog') && <MenuItem onClick={() => run(openChangelog)}>更新日志</MenuItem>}
                   {isEnabled('about') && (
