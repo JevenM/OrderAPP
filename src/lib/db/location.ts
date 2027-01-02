@@ -266,3 +266,18 @@ export async function listLoginLocations(
   }
   return result
 }
+
+/** 请求被查看方（owner）的设备立即采一次位置：服务端校验 viewer 已被授权看 owner，30s 内合并 */
+export async function requestPartnerLocationCapture(viewerId: string, ownerId: string): Promise<boolean> {
+  if (!viewerId || !ownerId || viewerId === ownerId) return false
+  const { data, error } = await supabase.rpc('request_pair_location_capture', {
+    p_viewer: viewerId,
+    p_owner: ownerId,
+  })
+  if (error) {
+    if (isMissingTable(error)) return false
+    console.warn('按需位置采集请求失败', error.message)
+    return false
+  }
+  return Boolean(data)
+}

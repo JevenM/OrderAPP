@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { createPortal } from 'react-dom'
 import type { CoupleWeddingState } from '../../lib/db'
 import { capsuleDaysLeft, capsuleUnlocked, type TimeCapsule } from '../../lib/keepsake'
@@ -8,6 +9,7 @@ import Pager, { PAGE_SIZE } from '../Pager'
 import DateField from '../DateField'
 import { useConfirm } from '../Modal'
 import { useToast } from '../Toast'
+import LetterPaper from './LetterPaper'
 
 const uid = () => `capsule-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`
 const dayStr = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
@@ -41,6 +43,12 @@ export default function TimeCapsuleBoard({ state, mutate, saving, memberId, myNa
   const [content, setContent] = useState('')
   const [openAt, setOpenAt] = useState(() => addMonths(12))
   const [expanded, setExpanded] = useState<string | null>(null)
+  const [searchParams] = useSearchParams()
+  const targetCapsuleId = searchParams.get('capsuleId')
+  /** 铃铛通知跳转过来要高亮的那封信 */
+  const [highlightId, setHighlightId] = useState<string | null>(targetCapsuleId)
+  const cardRefs = useRef(new Map<string, HTMLDivElement>())
+
   /** 已开封 / 待开封各自分页 */
   const [openedPage, setOpenedPage] = useState(0)
   const [waitingPage, setWaitingPage] = useState(0)
@@ -68,6 +76,23 @@ export default function TimeCapsuleBoard({ state, mutate, saving, memberId, myNa
   // 开封状态或列表变化后页码可能越界：收敛后再切片
   const safeOpenedPage = Math.min(openedPage, Math.max(0, Math.ceil(unlocked.length / PAGE_SIZE) - 1))
   const safeWaitingPage = Math.min(waitingPage, Math.max(0, Math.ceil(waiting.length / PAGE_SIZE) - 1))
+
+  // 从铃铛点进「时间胶囊」：定位到目标信件所在页、翻到该页并滚动高亮
+  useEffect(() => {
+    if (!targetCapsuleId) return
+    setHighlightId(targetCapsuleId)
+    const uIdx = unlocked.findIndex((c) => c.id === targetCapsuleId)
+    if (uIdx >= 0) {
+      setOpenedPage(Math.floor(uIdx / PAGE_SIZE))
+    } else {
+      const wIdx = waiting.findIndex((c) => c.id === targetCapsuleId)
+      if (wIdx >= 0) setWaitingPage(Math.floor(wIdx / PAGE_SIZE))
+    }
+    const timer = window.setTimeout(() => {
+      cardRefs.current.get(targetCapsuleId)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    }, 120)
+    return () => window.clearTimeout(timer)
+  }, [targetCapsuleId, unlocked, waiting])
 
   /** 进入页面时补一次开封提醒；全局检查在 CouplePage 顶层也做了一遍，这里靠本地标记保证幂等 */
   useEffect(() => {
@@ -174,12 +199,17 @@ export default function TimeCapsuleBoard({ state, mutate, saving, memberId, myNa
     const canRead = opened || mine
     const days = capsuleDaysLeft(c.openAt)
     const isOpen = expanded === c.id
+    const isHighlight = highlightId === c.id
     return (
       <div
         key={c.id}
-        className={`rounded-xl border p-3 ${opened ? 'border-rose-100 bg-rose-50/40' : 'border-slate-100 bg-white'} ${
+        ref={(el) => {
+          if (el) cardRefs.current.set(c.id, el)
+          else cardRefs.current.delete(c.id)
+        }}
+        className={`rounded-xl border p-3 transition-shadow duration-300 ${opened ? 'border-rose-100 bg-rose-50/40' : 'border-slate-100 bg-white'} ${
           justSealed === c.id ? 'animate-pop-in ring-2 ring-rose-300' : ''
-        }`}
+        } ${isHighlight ? 'border-rose-300 ring-2 ring-rose-300 shadow-[0_0_0_4px_rgba(251,113,133,0.16)]' : ''}`}
       >
         <div className="flex items-start gap-2">
           <span className="text-lg">{opened ? '💌' : '🔒'}</span>
@@ -189,6 +219,7 @@ export default function TimeCapsuleBoard({ state, mutate, saving, memberId, myNa
               {c.authorName} 写 · {dateCn(c.openAt)} 开封
               {!opened && ` · 还有 ${days} 天`}
             </div>
+            {isHighlight && <div className="mt-1 text-[11px] font-medium text-rose-500">💌 就是这一封信，点击展开看看</div>}
           </div>
           {!opened && !mine && <span className="chip shrink-0 border-slate-200 bg-slate-50 text-slate-400">未开封</span>}
         </div>
@@ -199,7 +230,14 @@ export default function TimeCapsuleBoard({ state, mutate, saving, memberId, myNa
         ) : (
           <>
             {isOpen ? (
-              <p className="mt-2 whitespace-pre-wrap break-words rounded-lg bg-white/70 px-2 py-2 text-xs leading-relaxed text-slate-600">{c.content}</p>
+              <LetterPaper
+                key={c.id}
+                title={c.title}
+                content={c.content}
+                authorName={c.authorName}
+                friendName={friendName}
+                openAtCn={dateCn(c.openAt)}
+              />
             ) : (
               <button
                 type="button"

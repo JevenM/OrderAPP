@@ -79,13 +79,14 @@ Pages 的 Build and deployment → Source 必须选 **GitHub Actions**。`public
 
 ### 3.2 `scheduled-tasks.yml` 关键点
 
-每日 `cron: '30 2 * * *'`（UTC 02:30，北京时间 10:30）调用 Edge Function，既完成三餐报告推送与同在会话过期清理，也作为 Supabase Free 的活跃心跳：
+每日两个 cron 调用同一个 Edge Function：`30 2 * * *`（UTC 02:30，北京时间 10:30）做三餐报告、同在会话清理与 Free 活跃心跳；`0 16 * * *`（UTC 16:00，北京时间次日 00:00）做时光胶囊零点开封铃铛提醒（写信时不通知，到 `openAt` 零点只提醒非作者方，服务端按胶囊 id 原子去重并受「时光胶囊」模块开关控制）：
 
 ```yaml
 name: Scheduled Tasks
 on:
   schedule:
-    - cron: '30 2 * * *'
+    - cron: '30 2 * * *'   # 北京时间 10:30
+    - cron: '0 16 * * *'   # 北京时间次日 00:00（UTC 16:00）
   workflow_dispatch:
 jobs:
   run:
@@ -112,6 +113,7 @@ supabase functions deploy scheduled-tasks
 - Supabase Free 闲置 1 周暂停：确认每日 cron 正常返回 `200`，或定期手动访问线上页面。
 - GitHub 公开仓库 60 天无活动会停用定时工作流：定期 push 或在 Actions 页面手动 `Run workflow`。
 - 手动调用定时任务时若报 `clear_together_session` 相关错误，确认已执行 `0059` 及其之前迁移。
+- 若返回 `{"ok":false,"error":"SyntaxError: Unexpected end of JSON input"}`：Edge Function 的 `rest()` 旧版直接 `res.json()`，遇到网关/自定义域名的空响应（200/204）会解析失败；重新执行 `supabase functions deploy scheduled-tasks` 部署兼容空响应的版本即可。
 
 ## 4. 数据库迁移
 

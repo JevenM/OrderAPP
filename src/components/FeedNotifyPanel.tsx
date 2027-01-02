@@ -2,11 +2,13 @@ import { useCallback, useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { listFeedNotifications, markFeedNotificationRead, markFeedNotificationsReadAll, type FeedNotificationRow } from '../lib/db'
 import { timeCn } from '../lib/date'
+import { isNoticeVisible } from '../lib/noticeVisibility'
+import { useModuleFlags } from '../store/moduleFlags'
 import { useUnread, useUnreadBellCount } from '../store/unread'
 import { EmptyState, SkeletonList } from './States'
 import Pager from './Pager'
 
-const ICON: Record<string, string> = { post: '📸', like: '❤️', comment: '💬', reply: '↩️', quiz: '💞', truth: '🎲', together: '💕', chat: '💌', board: '🎯', mines: '💣', wufu: '♟️', gomoku: '⚫', tank: '💥', watermelon: '🍉', dice: '🎲', love: '💌', 'love-unlocked': '💖', scratch: '🎫', countdown: '⏳', 'game-pass': '🎮', 'meal-report': '🍚', doodle: '🎨', puzzle: '🧩', order: '🍽️' }
+const ICON: Record<string, string> = { post: '📸', like: '❤️', comment: '💬', reply: '↩️', quiz: '💞', truth: '🎲', together: '💕', chat: '💌', board: '🎯', mines: '💣', wufu: '♟️', gomoku: '⚫', tank: '💥', watermelon: '🍉', dice: '🎲', love: '💌', 'love-unlocked': '💖', scratch: '🎫', countdown: '⏳', 'game-pass': '🎮', 'meal-report': '🍚', 'capsule-open': '💌', doodle: '🎨', puzzle: '🧩', order: '🍽️' }
 /** 全部消息视图：一次只取最新的 30 条（不查全表总数），在这 30 条内本地分页 */
 const FULL_SIZE = 30
 /** 全部消息视图每页显示条数（30 条最新消息 → 最多 3 页） */
@@ -17,6 +19,7 @@ type View = 'preview' | 'all'
 
 export default function FeedNotifyPanel({ identity, onClose }: { identity: string; onClose: () => void }) {
   const navigate = useNavigate()
+  const { isEnabled } = useModuleFlags()
   const { refresh } = useUnread()
   const unread = useUnreadBellCount()
   const [items, setItems] = useState<FeedNotificationRow[] | null>(null)
@@ -33,19 +36,20 @@ export default function FeedNotifyPanel({ identity, onClose }: { identity: strin
     setItems(null)
     try {
       if (targetView === 'preview') {
-        // preview：拉 PREVIEW_SIZE+1 条用于判断是否还有更多
-        const rows = await listFeedNotifications(identity, PREVIEW_SIZE + 1, 0)
-        setHasMore(rows.length > PREVIEW_SIZE)
-        setItems(rows.slice(0, PREVIEW_SIZE))
+        // preview：多拉几条抵消被模块开关隐藏的消息，再判断是否还有更多
+        const rows = await listFeedNotifications(identity, PREVIEW_SIZE + 6, 0)
+        const visible = rows.filter((n) => isNoticeVisible(n, isEnabled))
+        setHasMore(visible.length > PREVIEW_SIZE || rows.length === PREVIEW_SIZE + 6)
+        setItems(visible.slice(0, PREVIEW_SIZE))
       } else {
         const rows = await listFeedNotifications(identity, FULL_SIZE, 0)
-        setItems(rows)
+        setItems(rows.filter((n) => isNoticeVisible(n, isEnabled)))
       }
     } catch {
       setItems([])
       setHasMore(false)
     }
-  }, [identity])
+  }, [identity, isEnabled])
 
   const switchView = (targetView: View) => {
     setView(targetView)
@@ -124,6 +128,9 @@ export default function FeedNotifyPanel({ identity, onClose }: { identity: strin
     } else if (notice.type === 'meal-report') {
       // 三餐报告：直达互动页的报告模块；post_id 是去重业务键，不是动态 id，别当 post 跳饭圈
       navigate('/couple?module=mealReport&focus=1')
+    } else if (notice.type === 'capsule-open') {
+      // 时光胶囊开封：直达「时间胶囊」模块并高亮这封信（post_id 即胶囊 id）
+      navigate(`/couple?module=capsule${notice.post_id ? `&capsuleId=${encodeURIComponent(notice.post_id)}` : ''}&focus=1`)
     } else if (notice.type === 'order') {
       // 情侣订单：直达「干饭 → 订单」接单 / 看进度
       navigate('/dining?tab=orders')

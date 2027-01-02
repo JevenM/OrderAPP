@@ -49,3 +49,24 @@ describe('时光胶囊开封提醒', () => {
     expect(notify).not.toHaveBeenCalled()
   })
 })
+
+import { collectCapsuleBellTasks, capsuleBellRecipients } from './capsuleNotify'
+
+describe('时光胶囊铃铛任务（到点通知对方）', () => {
+  it('只给已到开封日且在一周内的信生成铃铛任务，写信时与过期信都不生成', () => {
+    const tasks = collectCapsuleBellTasks([
+      capsule('future', '2026-12-01'),
+      capsule('today', '2026-11-24'),
+      capsule('yesterday', '2026-11-23'),
+      capsule('old', '2026-01-01'),
+    ], NOW)
+    expect(tasks.map((t) => t.id)).toEqual(['today', 'yesterday'])
+    expect(tasks[0].body).toContain('点击去拆信吧')
+  })
+
+  it('A 写给 B 只提醒 B，作者不明时两人都提醒', () => {
+    expect(capsuleBellRecipients('m1', 'm1', 'm2')).toEqual(['m2'])
+    expect(capsuleBellRecipients('m2', 'm1', 'm2')).toEqual(['m1'])
+    expect(capsuleBellRecipients('', 'm1', 'm2')).toEqual(['m1', 'm2'])
+  })
+})

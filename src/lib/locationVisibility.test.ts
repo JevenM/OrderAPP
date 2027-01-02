@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   canPartnerViewMyTrack,
+  shouldCaptureForViewer,
   canViewPartnerTrack,
   isTogetherSessionActive,
   isTogetherSessionExpired,
@@ -138,5 +139,34 @@ describe('同在检测会话阶段', () => {
     expect(pickAuthorizedPartner('B', ['C', 'A'], [])).toBe('C')
     expect(pickAuthorizedPartner('B', [], [aSeesB])).toBeNull()
     expect(pickAuthorizedPartner('', ['C', 'A'], [aSeesB])).toBeNull()
+  })
+})
+
+describe('按需采集门控：单向 A 可见 B 时只定位 B，A 不调用定位', () => {
+  const oneWayAViewsB = cfg({ member_a: 'A', member_b: 'B', a_sees_b: true, b_sees_a: false })
+  const base = { role: 'her', impersonating: false, loginAt: Date.now() }
+
+  it('A（查看方）partnerCanViewMe 为 false，shouldCaptureForViewer 返回 false', () => {
+    expect(canPartnerViewMyTrack(oneWayAViewsB, 'A')).toBe(false)
+    expect(shouldCaptureForViewer({ ...base, cfg: oneWayAViewsB, meId: 'A', partnerId: 'B' })).toBe(false)
+  })
+
+  it('B（被查看方）shouldCaptureForViewer 返回 true，正常采集位置供 A 查看', () => {
+    expect(canPartnerViewMyTrack(oneWayAViewsB, 'B')).toBe(true)
+    expect(shouldCaptureForViewer({ ...base, cfg: oneWayAViewsB, meId: 'B', partnerId: 'A' })).toBe(true)
+  })
+
+  it('反向单向 B 可见 A 时则相反：只定位 A，B 不定位', () => {
+    const reverse = cfg({ member_a: 'A', member_b: 'B', a_sees_b: false, b_sees_a: true })
+    expect(shouldCaptureForViewer({ ...base, cfg: reverse, meId: 'A', partnerId: 'B' })).toBe(true)
+    expect(shouldCaptureForViewer({ ...base, cfg: reverse, meId: 'B', partnerId: 'A' })).toBe(false)
+  })
+
+  it('双向都开时两人都采；全关或代看视角/配置串对一律不采', () => {
+    const both = cfg({ member_a: 'A', member_b: 'B', a_sees_b: true, b_sees_a: true })
+    expect(shouldCaptureForViewer({ ...base, cfg: both, meId: 'A', partnerId: 'B' })).toBe(true)
+    expect(shouldCaptureForViewer({ ...base, cfg: null, meId: 'B', partnerId: 'A' })).toBe(false)
+    expect(shouldCaptureForViewer({ ...base, impersonating: true, cfg: oneWayAViewsB, meId: 'B', partnerId: 'A' })).toBe(false)
+    expect(shouldCaptureForViewer({ ...base, cfg: oneWayAViewsB, meId: 'A', partnerId: 'C' })).toBe(false)
   })
 })

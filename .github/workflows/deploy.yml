@@ -27,6 +27,8 @@ jobs:
         run: npm run typecheck
       - name: Lint
         run: npm run lint
+      - name: Boundaries
+        run: npm run lint:boundaries
       - name: Test
         run: npm run test
       - name: Build

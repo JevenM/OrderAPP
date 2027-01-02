@@ -8,6 +8,7 @@ import {
 } from '../lib/loginLocation'
 import { scheduleSync } from '../lib/net'
 import { useLocationSettings } from '../store/locationSettings'
+import { shouldCaptureForViewer } from '../lib/locationVisibility'
 import { useSession } from '../store/session'
 
 /** 定位失败后的退避间隔；连续失败多次或权限拒绝则拉长到 10 分钟，省定位接口也省电 */
@@ -29,7 +30,13 @@ const LONG_COOLDOWN_MS = 10 * 60_000
  */
 export default function LoginLocationCapture() {
   const { memberId, role, loginAt, impersonating } = useSession()
-  const { partnerId, partnerCanViewMe } = useLocationSettings()
+  const { settings, partnerId, partnerCanViewMe } = useLocationSettings()
+  const lastSignalAtRef = useRef<string | null>(null)
+  const captureSignalAt = settings?.capture_requested_at ?? null
+  const cfgA = settings?.member_a ?? null
+  const cfgB = settings?.member_b ?? null
+  const cfgASeesB = settings?.a_sees_b ?? false
+  const cfgBSeesA = settings?.b_sees_a ?? false
   const [captureTick, setCaptureTick] = useState(0)
   const lastAtRef = useRef(0)
   const lastDayRef = useRef('')
@@ -50,18 +57,20 @@ export default function LoginLocationCapture() {
   }, [])
 
   useEffect(() => {
-    if (role !== 'her' || impersonating || !memberId || !partnerId || !loginAt) {
-      console.debug('[登录定位] 跳过采集', { role, impersonating, hasMember: Boolean(memberId), hasPartner: Boolean(partnerId) })
+    // 严格门控：只有「对方被授权看我的位置」时本端才调用定位（A 可见 B 时，A 端这里必为 false，绝不定位）
+    const cfg = cfgA && cfgB ? { member_a: cfgA, member_b: cfgB, a_sees_b: cfgASeesB, b_sees_a: cfgBSeesA } : null
+    if (!shouldCaptureForViewer({ cfg, meId: memberId, partnerId, role, impersonating, loginAt }) || !memberId || !partnerId) {
+      console.debug('[登录定位] 当前无需采集我的位置（未被对方查看或代看视角），跳过定位', { memberId, partnerId })
       return
     }
-    if (!partnerCanViewMe) {
-      console.debug('[登录定位] 对方未被授权查看我的位置，跳过本次定位', { memberId, partnerId })
-      return
-    }
+    const signalAt = captureSignalAt
+    const forcedBySignal = Boolean(signalAt && signalAt !== lastSignalAtRef.current)
+    if (forcedBySignal) lastSignalAtRef.current = signalAt
     const now = Date.now()
     const newDay = lastDayRef.current !== '' && lastDayRef.current !== localDateOf(now)
     if (inFlightRef.current || now < nextAttemptAtRef.current) return
-    if (!newDay && now - lastAtRef.current < LOGIN_LOCATION_INTERVAL_MS) return
+    // 常规按 1 小时间隔；收到查看方按需定位信号时立即补采一次
+    if (!forcedBySignal && !newDay && now - lastAtRef.current < LOGIN_LOCATION_INTERVAL_MS) return
     if (!window.isSecureContext || !navigator.geolocation) {
       console.debug('[登录定位] 环境不支持定位（需 HTTPS 或 localhost）')
       nextAttemptAtRef.current = now + LONG_COOLDOWN_MS
@@ -151,7 +160,7 @@ export default function LoginLocationCapture() {
       cancelled = true
       if (inFlightRef.current) inFlightRef.current = false
     }
-  }, [memberId, partnerId, role, loginAt, impersonating, partnerCanViewMe, captureTick])
+  }, [memberId, partnerId, role, loginAt, impersonating, partnerCanViewMe, captureSignalAt, cfgA, cfgB, cfgASeesB, cfgBSeesA, captureTick])
 
   return null
 }

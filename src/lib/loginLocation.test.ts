@@ -128,3 +128,19 @@ describe('同一处重复采点合并', () => {
     expect(rows).toEqual(snapshot)
   })
 })
+
+describe('mergeNearbyLoginPoints 输出顺序', () => {
+  it('合并刷新 captured_at 后重新按时间升序排列，保证列表编号与连线顺序一致', () => {
+    const at = (h: number) => new Date(2026, 11, 5, h).toISOString()
+    // 家(10点) → 公司(11点) → 回家(18点，合并进第 1 个点，时间刷为 18 点)
+    const rows = [
+      row({ id: 'h1', event_key: 'B:1', captured_at: at(10) }),
+      row({ id: 'o1', event_key: 'B:2', captured_at: at(11), latitude: 39.9242, longitude: 116.4074 }),
+      row({ id: 'h2', event_key: 'B:3', captured_at: at(18) }),
+    ]
+    const merged = mergeNearbyLoginPoints(rows)
+    const times = merged.map((m) => Date.parse(m.captured_at))
+    expect(times).toEqual([...times].sort((a, b) => a - b))
+    expect(merged.map((m) => m.id)).toEqual(['o1', 'h1'])
+  })
+})

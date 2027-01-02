@@ -1,7 +1,8 @@
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useToast } from '../components/Toast'
 import { ALL_MODULE_KEYS, isModuleNew, MODULE_DEFS, MODULE_GROUPS, modulesOfGroup, type ModuleKey } from '../lib/modules'
 import { useMembers } from '../store/members'
+import { useSession } from '../store/session'
 import { useModuleFlags } from '../store/moduleFlags'
 
 /** 模块管理：管理员控制普通用户登录后展示并可用的模块（全局默认 + 按成员单独配置） */
@@ -9,12 +10,24 @@ export default function AdminModuleFlags() {
   const toast = useToast()
   const { rows, loading, save, clearForMember, reload } = useModuleFlags()
   const { members } = useMembers()
+  const { memberId: viewMemberId } = useSession()
 
   /** '' = 编辑全局默认；其他值 = 编辑该成员的单独配置 */
-  const [scope, setScope] = useState('')
+  const [scope, setScope] = useState(viewMemberId ?? '')
   const [query, setQuery] = useState('')
   const [busy, setBusy] = useState<ModuleKey | null>(null)
   const [batchBusy, setBatchBusy] = useState(false)
+
+  // 顶栏「切换她的视角」时同步配置对象，切换配置对象或视角后立即强制拉最新开关
+  useEffect(() => {
+    setScope(viewMemberId ?? '')
+  }, [viewMemberId])
+
+  useEffect(() => {
+    setBusy(null)
+    setBatchBusy(false)
+    void reload(true)
+  }, [scope, reload])
 
   const isMemberScope = scope !== ''
   const anyBusy = batchBusy || busy !== null
@@ -151,7 +164,7 @@ export default function AdminModuleFlags() {
               ? `${members.find((m) => m.id === scope)?.name ?? '该成员'}：已关闭 ${disabledCount} 个`
               : `全局：已关闭 ${disabledCount} 个`}
           </span>
-          <button className="btn-ghost px-3 py-1.5 text-xs" disabled={loading} onClick={() => void reload()}>
+          <button className="btn-ghost px-3 py-1.5 text-xs" disabled={loading} onClick={() => void reload(true)}>
             {loading ? '加载中…' : '刷新'}
           </button>
         </div>

@@ -1,21 +1,21 @@
 import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
 import { HashRouter, Navigate, NavLink, Outlet, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
-import { ToastProvider, useToast } from './components/Toast'
+import { ToastProvider } from './components/Toast'
 import { ConfirmHost, useConfirm } from './components/Modal'
 import { PageFallback } from './components/States'
 import Avatar from './components/Avatar'
 import ProfileSheet from './components/ProfileSheet'
-import ThemePicker from './components/ThemePicker'
 import { saveMemberAvatar } from './components/AvatarSheet'
 import { updateMember } from './lib/db'
 import { configured } from './lib/supabase'
-import { requestNotifyPermission } from './lib/notify'
 import { SessionProvider, useSession } from './store/session'
 import { SettingsProvider, useSettings } from './store/settings'
 import { ModuleFlagsProvider, useModuleFlags } from './store/moduleFlags'
 import { UnreadProvider, useUnread } from './store/unread'
 import { MembersProvider, useMembers } from './store/members'
 import { FriendsProvider, useFriends } from './store/friends'
+import { fetchCoupleWedding, notifyCapsuleOpen } from './lib/db'
+import { capsuleBellRecipients, collectCapsuleBellTasks } from './lib/capsuleNotify'
 import { LocationSettingsProvider } from './store/locationSettings'
 import { pushDueMealReports } from './lib/mealReportNotify'
 import FeedNotifyPanel from './components/FeedNotifyPanel'
@@ -95,13 +95,62 @@ export default function App() {
  */
 function MealReportAutoPush() {
   const { memberId, memberName } = useSession()
+  const { isEnabled } = useModuleFlags()
   const { friends } = useFriends()
   const friend = friends.find((f) => f.memberId !== '__admin__' && f.memberId !== memberId)
   const friendId = friend?.memberId ?? null
   useEffect(() => {
     if (!memberId || !friendId) return
-    void pushDueMealReports({ memberId, friendId, myName: memberName || '我' })
-  }, [memberId, friendId, memberName])
+    // 与服务端 insert_meal_report_notice 同口径：mealReport 关闭不推；年报还受 review 控制
+    void pushDueMealReports({
+      memberId,
+      friendId,
+      myName: memberName || '我',
+      canPush: (kind) => isEnabled('mealReport') && (kind !== 'year' || isEnabled('review')),
+    })
+  }, [memberId, friendId, memberName, isEnabled])
+  return null
+}
+
+/**
+ * 时光胶囊铃铛兜底：服务端零点定时任务已推一次；若 GitHub cron 有延迟或用户稍后首次打开 App，
+ * 这里在登录后按「一周内已开封」补查一次（RPC 原子去重 + 模块开关判定，不会重复落铃铛）。
+ */
+function CapsuleBellAutoPush() {
+  const { memberId } = useSession()
+  const { isEnabled } = useModuleFlags()
+  const { friends } = useFriends()
+  const friend = friends.find((f) => f.memberId !== '__admin__' && f.memberId !== memberId)
+  const friendId = friend?.memberId ?? null
+
+  useEffect(() => {
+    if (!memberId || !friendId || !isEnabled('capsule')) return
+    let cancelled = false
+    void (async () => {
+      try {
+        const row = await fetchCoupleWedding(memberId, friendId)
+        if (cancelled) return
+        const capsules = row?.state?.capsules ?? []
+        const tasks = collectCapsuleBellTasks(capsules)
+        for (const task of tasks) {
+          const storageKey = `capsule-bell-sent-${task.id}`
+          try {
+            if (localStorage.getItem(storageKey)) continue
+          } catch { /* 隐私模式下照发，服务端幂等兜底 */ }
+          await notifyCapsuleOpen(
+            capsuleBellRecipients(task.author, memberId, friendId),
+            task.id,
+            task.title,
+            task.body
+          )
+          try { localStorage.setItem(storageKey, '1') } catch { /* 忽略 */ }
+        }
+      } catch {
+        // 网络失败不打扰，下次进入再试
+      }
+    })()
+    return () => { cancelled = true }
+  }, [memberId, friendId, isEnabled])
   return null
 }
 
@@ -123,6 +172,7 @@ function Shell() {
         <FriendsProvider>
           <LocationSettingsProvider>
           <MealReportAutoPush />
+          <CapsuleBellAutoPush />
           <LoginLocationCapture />
           <ActivityTracker />
           <Routes>
@@ -209,10 +259,8 @@ function Layout() {
   const unread = useUnread()
   const { open: openChangelog } = useChangelog()
   const { isEnabled } = useModuleFlags()
-  const toast = useToast()
   const [menu, setMenu] = useState<'member' | 'more' | 'feed' | null>(null)
   const [profileOpen, setProfileOpen] = useState(false)
-  const [themeOpen, setThemeOpen] = useState(false)
   /** 玻璃顶栏：0 = 未滚动（通透），1 = 已滚动（加深底色 + 顶部高光渐显） */
   const [glassProgress, setGlassProgress] = useState(0)
   /** 全局离线横幅：与 pendingSync 的离线补传队列配合，给用户明确反馈 */
@@ -276,27 +324,6 @@ function Layout() {
 
   /** 当前命中的 tab 序号：液滴滑块的位移依据；匹配不到（如管理页过渡）时停在原位 */
   const activeTabIndex = tabs.findIndex((t) => t.to === pathname)
-
-  const enableBell = async () => {
-    if (typeof window !== 'undefined' && !window.isSecureContext) {
-      toast.show('通知需要 HTTPS 环境，请使用 HTTPS 访问', 'err')
-      return
-    }
-    const p = await requestNotifyPermission()
-    if (p === 'granted') {
-      toast.show('已开启通知 🔔')
-    } else if (p === 'unsupported') {
-      // 针对 iPhone / Safari 给出明确指引（需 iOS 16.4+ 且添加到主屏幕打开）
-      const isIOS = /iPhone|iPad|iPod/i.test(navigator.userAgent)
-      if (isIOS) {
-        toast.show('iPhone 请先“添加到主屏幕”，在桌面打开即可开启通知 📲', 'err')
-      } else {
-        toast.show('当前浏览器未开放通知权限，可在手机/浏览器系统设置中开启', 'err')
-      }
-    } else {
-      toast.show('通知未授权，请在浏览器地址栏或系统设置中允许通知', 'err')
-    }
-  }
 
   const confirm = useConfirm()
   const doLogout = async () => {
@@ -414,24 +441,10 @@ function Layout() {
               </button>
               {menu === 'more' && (
                 <div className={PANEL_NARROW}>
-                  {role === 'me' && (
-                    <MenuItem onClick={() => run(enableBell)}>开启推送通知</MenuItem>
-                  )}
-                  {isAdmin && role === 'me' && (
-                    <>
-                      <MenuItem onClick={() => run(() => navigate('/admin'))}>🗂 管理总览</MenuItem>
-                      <MenuItem onClick={() => run(() => navigate('/admin/feed'))}>📸 饭圈动态管理</MenuItem>
-                      <MenuItem onClick={() => run(() => navigate('/admin/couple-data'))}>💞 互动数据管理</MenuItem>
-                      <MenuItem onClick={() => run(() => navigate('/admin/couple-questions'))}>❓ 同步抉择题库</MenuItem>
-                      <MenuItem onClick={() => run(() => navigate('/admin/modules'))}>🧩 模块管理</MenuItem>
-                      <MenuItem onClick={() => run(() => navigate('/admin/friendships'))}>🤝 好友关系管理</MenuItem>
-                    </>
-                  )}
-                  {isAdmin && (
-                    <MenuItem onClick={() => run(() => navigate('/settings'))}>⚙️ 设置</MenuItem>
-                  )}
+                  {/* 管理快捷入口统一收敛到「管理总览」，减少重复入口；通知权限与换肤在设置页 */}
+                  {isAdmin && <MenuItem onClick={() => run(() => navigate('/admin'))}>🗂 管理总览</MenuItem>}
+                  {isAdmin && <MenuItem onClick={() => run(() => navigate('/settings'))}>⚙️ 设置</MenuItem>}
                   <MenuItem onClick={() => run(() => setProfileOpen(true))}>个人资料</MenuItem>
-                  <MenuItem onClick={() => run(() => setThemeOpen(true))}>一键换肤</MenuItem>
                   {isEnabled('changelog') && <MenuItem onClick={() => run(openChangelog)}>更新日志</MenuItem>}
                   {isEnabled('about') && (
                     <MenuItem onClick={() => run(() => navigate('/about'))}>关于我们</MenuItem>
@@ -570,7 +583,6 @@ function Layout() {
         onClose={() => setProfileOpen(false)}
       />
 
-      {themeOpen && <ThemePicker onClose={() => setThemeOpen(false)} />}
     </>
   )
 }

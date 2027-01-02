@@ -1604,6 +1604,27 @@ export async function notifyMealReport(
 }
 
 /**
+ * 时光胶囊开封铃铛提醒（到约定日才写，写信本身不打扰对方）：
+ * 服务端 RPC 按模块开关过滤并用唯一索引原子去重，多端同时打开也不重复。
+ */
+export async function notifyCapsuleOpen(
+  recipients: string[],
+  capsuleId: string,
+  title: string,
+  body: string
+): Promise<void> {
+  const unique = [...new Set(recipients.filter(Boolean))]
+  if (!unique.length || !capsuleId) return
+  const { error } = await supabase.rpc('insert_capsule_open_notice', {
+    p_recipients: unique,
+    p_post_id: capsuleId,
+    p_title: title,
+    p_body: body,
+  })
+  if (error) console.warn('时光胶囊铃铛提醒写入失败', error.message)
+}
+
+/**
  * 记录一次真心话 / 大冒险。
  * 真心话带 answer（必填由调用方保证），默认给对方落一条铃铛通知；
  * 大冒险只记录题目，不发通知（棋盘里抽到的传 notify: false 免打扰）。
@@ -4106,6 +4127,7 @@ export type FeedNoticeType =
   | 'countdown'
   | 'game-pass'
   | 'meal-report'
+  | 'capsule-open'
   | 'doodle'
   | 'puzzle'
   | 'order'
@@ -4358,6 +4380,19 @@ export async function markFeedNotificationsReadAll(identity: string): Promise<vo
   if (error) fail(error, '标记全部消息已读')
 }
 
+/** 未读消息行（供前端按模块开关过滤后统计角标） */
+export async function listUnreadFeedNotifications(identity: string): Promise<FeedNotificationRow[]> {
+  if (!identity) return []
+  const { data, error } = await supabase
+    .from('feed_notifications')
+    .select('*')
+    .eq('recipient', identity)
+    .is('read_at', null)
+    .order('created_at', { ascending: false })
+  if (error) fail(error, '加载未读消息')
+  return (data ?? []) as FeedNotificationRow[]
+}
+
 /** 未读消息条数（顶栏角标） */
 export async function unreadFeedNotificationsCount(identity: string): Promise<number> {
   if (!identity) return 0
@@ -4424,7 +4459,8 @@ export interface ModuleFlagRow {
 }
 
 /** 读取全部模块开关（表未建时静默返回空数组，前端按「全部开放」回落） */
-export function listModuleFlags(): Promise<ModuleFlagRow[]> {
+export function listModuleFlags(force = false): Promise<ModuleFlagRow[]> {
+  if (force) invalidateDedupe('moduleFlags')
   return deduped('moduleFlags', 8_000, async () => {
     const { data, error } = await supabase.from('app_module_flags').select('key, member_id, enabled, updated_at')
     if (error) {

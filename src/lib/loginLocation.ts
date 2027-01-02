@@ -95,7 +95,9 @@ export function mergeNearbyLoginPoints(
     // 又是同一个地方：只把时间与精度刷到最新，坐标保持首次
     kept[hit] = { ...kept[hit], client_at: row.client_at, captured_at: row.captured_at, accuracy: row.accuracy }
   }
-  return kept
+  // 合并会把点的 captured_at 刷新为最近一次到达时间：合并后必须再按 captured_at 稳定排序一次，
+  // 否则「先回家→去公司→回家」时列表编号顺序与地图 toTrackPoints 的连线顺序会不一致
+  return kept.sort((a, b) => Date.parse(a.captured_at) - Date.parse(b.captured_at))
 }
 
 /** 转成高德 GCJ-02 点位，按落库时间升序；无效坐标不画 */

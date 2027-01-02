@@ -9,16 +9,18 @@ import {
   type ReactNode,
 } from 'react'
 import {
+  listUnreadFeedNotifications,
   markFeedNotificationsRead,
   unreadCounts,
-  unreadFeedNotificationsCount,
   type FeedNotificationRow,
 } from '../lib/db'
+import { isNoticeVisible } from '../lib/noticeVisibility'
 import { useLocation } from 'react-router-dom'
 import { useRealtime } from '../lib/realtime'
 import { scheduleSync } from '../lib/net'
 import { browserNotify, ding } from '../lib/notify'
 import { useSession } from './session'
+import { useModuleFlags } from './moduleFlags'
 import { useToast } from '../components/Toast'
 import type { DishRequest, Meal, Order } from '../lib/types'
 
@@ -51,6 +53,7 @@ export function useUnreadBellCount() {
 /** 监听订单、饮食、以及饭圈的点赞、评论和新动态，触发消息提醒与通知 */
 export function UnreadProvider({ enabled, children }: { enabled: boolean; children: ReactNode }) {
   const { isAdmin, memberId } = useSession()
+  const { isEnabled } = useModuleFlags()
   const toast = useToast()
   const location = useLocation()
   const [counts, setCounts] = useState({ orders: 0, meals: 0, requests: 0 })
@@ -72,11 +75,13 @@ export function UnreadProvider({ enabled, children }: { enabled: boolean; childr
   const refreshFeed = useCallback(async () => {
     if (!feedIdentity) return
     try {
-      setFeedUnread(await unreadFeedNotificationsCount(feedIdentity))
+      const rows = await listUnreadFeedNotifications(feedIdentity)
+      // 与铃铛列表同口径：已关闭模块的历史消息不显示、不计未读
+      setFeedUnread(rows.filter((n) => isNoticeVisible(n, isEnabled)).length)
     } catch {
       // ignore
     }
-  }, [feedIdentity])
+  }, [feedIdentity, isEnabled])
 
   useEffect(() => {
     if (!enabled || !isAdmin) return
@@ -154,6 +159,10 @@ export function UnreadProvider({ enabled, children }: { enabled: boolean; childr
           if (!n || n.recipient !== feedIdentity) return
           if (known.current.has(n.id)) return
           known.current.add(n.id)
+          if (!isNoticeVisible(n, isEnabled)) {
+            void refreshFeed()
+            return
+          }
           // 留言板提醒：正停留在互动空间页面且页面可见时，页面内已有对应的轻量 toast，
           // 这里只刷角标，避免一次动作弹两条提醒。
           // 注意：游戏类（mines/board/gomoku 等）不在抑制列表里——只要登录进入应用，

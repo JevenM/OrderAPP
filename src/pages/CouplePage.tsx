@@ -58,17 +58,11 @@ import {
   fetchCoupleBoardGame,
   fetchCoupleMines,
   fetchCoupleWufu,
-  fetchCoupleQuiz,
-  fetchCoupleQuizHistory,
   listCoupleBoardGameHistory,
   listCoupleMinesHistory,
   listCoupleWufuHistory,
-  listCoupleQuizBank,
-  listCoupleQuizPairQuestions,
   listCoupleEvents,
   listCoupleMessages,
-  listCoupleQuizHistory,
-  listCoupleQuizUsedIds,
   listCoupleTruthDare,
   listCoupleTruthPromptBank,
   addCoupleTruthPrompt,
@@ -82,8 +76,6 @@ import {
   listMealsRange,
   listMealCompletion,
   MINES_CELL,
-  resetCoupleQuiz,
-  saveCoupleQuizChoice,
   upsertCoupleBoardGame,
   upsertCoupleMines,
   upsertCoupleWufu,
@@ -98,7 +90,6 @@ import {
   type CoupleMinesHistoryRow,
   type CoupleMinesRow,
   type CoupleMinesState,
-  type CoupleQuizHistoryRow,
   type CoupleQuizRow,
   type CoupleTruthDareRow,
   type CoupleTruthPromptRow,
@@ -143,7 +134,7 @@ import ScratchDrawAnimation from '../components/ScratchDrawAnimation'
 import { trackModule } from '../lib/activity'
 import { setSfxEnabled, sfxEnabled, subscribeSfx } from '../lib/sfx'
 import { todayStr } from '../lib/date'
-import { DEEP_COUPLE_QUESTIONS, EXTRA_COUPLE_QUESTIONS, MILESTONE_QUESTIONS, TRUTH_PROMPTS } from '../lib/coupleQuestions'
+import { TRUTH_PROMPTS } from '../lib/coupleQuestions'
 import {
   WEDDING_STEPS,
   cloneWeddingSteps,
@@ -154,27 +145,7 @@ import {
 } from '../lib/weddingSteps'
 /* 游戏/重组件按模块懒加载：进互动页不再一次性下载全部游戏代码，
    点进哪个游戏才拉哪个 chunk（App 层的 Suspense 管不到这里的分支，本页自带边界） */
-const LoveTree = lazy(() => import('../components/LoveTree'))
 const ScratchTicket = lazy(() => import('../components/ScratchTicket'))
-const Star2048 = lazy(() => import('../components/Star2048'))
-const AnimalMatch = lazy(() => import('../components/AnimalMatch'))
-const WatermelonGame = lazy(() => import('../components/WatermelonGame'))
-const LightsOut = lazy(() => import('../components/LightsOut'))
-const EchoCavern = lazy(() => import('../components/EchoCavern'))
-const TankBattle = lazy(() => import('../components/TankBattle'))
-const SnakeBattle = lazy(() => import('../components/SnakeBattle'))
-// 共同回忆：4 个页面级组件，点开才加载，不进互动页主包
-const WeddingTopics = lazy(() => import('../components/couple/WeddingTopics'))
-const TimeCapsuleBoard = lazy(() => import('../components/couple/TimeCapsule'))
-const AlbumTimeline = lazy(() => import('../components/couple/AlbumTimeline'))
-const YearReviewBoard = lazy(() => import('../components/couple/YearReviewBoard'))
-const MealReportBoard = lazy(() => import('../components/couple/MealReportBoard'))
-const CoupleGoals = lazy(() => import('../components/couple/CoupleGoals'))
-const DoodleBoard = lazy(() => import('../components/couple/DoodleBoard'))
-const PuzzleBoard = lazy(() => import('../components/couple/PuzzleBoard'))
-const PointShop = lazy(() => import('../components/couple/PointShop'))
-const DishRankBoard = lazy(() => import('../components/couple/DishRankBoard'))
-const LocationTrackPage = lazy(() => import('./LocationTrackPage'))
 /** 子模块与懒加载区块统一占位：与真实卡片同轮廓，避免切换时跳版 */
 const LazyFallback = <ModuleFallback />
 const ScratchTicketFallback = <ModuleFallback variant="ticket" />
@@ -190,7 +161,14 @@ import {
 } from '../lib/loveTree'
 import { useRealtime } from '../lib/realtime'
 import { scheduleSync } from '../lib/net'
-import { SLOT_LABEL, type Meal, type MealSlot } from '../lib/types'
+import { type ChatItem, type Meal } from '../lib/types'
+import { pairCacheKey as key, orderedPair, readSessionJson as readCache } from '../lib/cacheKeys'
+import { useQuiz, QuizModule, QuizRevealOverlay, NoticeQuizModal } from '../features/quiz'
+import { REQUIRED_SLOTS, mealDone } from '../lib/mealSlots'
+import { LoveModule, MealCheck } from '../features/love'
+import { WishModule } from '../features/wish'
+import { ChatModule } from '../features/chat'
+import { MODULE_COMPONENTS, type CoupleModuleContext } from '../features/coupleModules'
 import { COUPLE_MODULE_KEYS, markModuleSeen, type ModuleKey } from '../lib/modules'
 import { recentModules } from '../lib/recentModules'
 import { notifyOpenedCapsules } from '../lib/capsuleNotify'
@@ -214,7 +192,6 @@ import { useSession } from '../store/session'
 
 type Wish = { id: string; text: string; owner: string }
 type DrawnWish = Wish & { drawer: string }
-type ChatItem = { id: string; sender_id: string; receiver_id: string; content: string; created_at: string }
 
 const HISTORY_PAGE_SIZE = 10
 /** 重要日图标：新增表单和详情弹窗共用一套 */
@@ -534,17 +511,9 @@ function WeddingCheckList({
   )
 }
 
-export type QuestionKind = '轻松版' | '走心版' | '深度版' | '自定义'
-export type Question = { id: string; title: string; a: string; b: string; kind: QuestionKind }
-type QuizView = {
-  question: Question | null
-  myChoice: string | null
-  peerChoice: string | null
-  revealed: boolean
-}
-
-type ChoiceMode = 'preset' | 'custom'
-
+// 同步抉择的领域类型与题库已迁至 src/features/quiz（本文件保留 re-export 兼容旧导入）
+export type { QuestionKind, Question, QuizView, ChoiceMode } from '../features/quiz'
+export { ALL_QUESTIONS } from '../features/quiz'
 /** 飞行棋格子类型（首尾的起点/终点除外） */
 type BoardCellKind = Exclude<CoupleBoardCellKind, 'start' | 'end'>
 
@@ -698,12 +667,6 @@ const BOARD_CELL_POOL: CoupleBoardCell[] = [
   { kind: 'release', text: '解除惩罚并前进2格', value: 2 },
 ]
 
-const choiceLabel = (choice: string | null, question: Question): string => {
-  if (!choice) return ''
-  if (choice === 'A') return question.a
-  if (choice === 'B') return question.b
-  return choice
-}
 
 const LOVE_MESSAGES = [
   '今天也想把所有温柔都留给你。',
@@ -828,140 +791,9 @@ const LOVE_MESSAGES = [
   '今天的情话到这里，想你的事明天继续。',
 ]
 
-const BUILT_IN_QUESTIONS: Question[] = [
-  { id: 'easy-1', title: '周末约会', a: '宅家躺平', b: '出门逛逛', kind: '轻松版' },
-  { id: 'easy-2', title: '理想晚餐', a: '火锅大餐', b: '在家煮面', kind: '轻松版' },
-  { id: 'easy-3', title: '一起看剧', a: '喜剧笑到停不下', b: '悬疑一起猜结局', kind: '轻松版' },
-  { id: 'easy-4', title: '突然放假', a: '睡到自然醒', b: '马上出发旅行', kind: '轻松版' },
-  { id: 'easy-5', title: '下午茶时间', a: '奶茶配甜点', b: '咖啡配咸点', kind: '轻松版' },
-  { id: 'easy-6', title: '散步路线', a: '热闹的街区', b: '安静的公园', kind: '轻松版' },
-  { id: 'easy-7', title: '一起玩游戏', a: '合作闯关', b: '轻松对战', kind: '轻松版' },
-  { id: 'easy-8', title: '收到礼物', a: '实用小物', b: '手写小卡片', kind: '轻松版' },
-  { id: 'easy-9', title: '早餐搭配', a: '豆浆油条', b: '咖啡面包', kind: '轻松版' },
-  { id: 'easy-10', title: '出门穿搭', a: '舒适休闲', b: '精心打扮', kind: '轻松版' },
-  { id: 'easy-11', title: '手机没电', a: '借充电宝续命', b: '发呆放空一会儿', kind: '轻松版' },
-  { id: 'easy-12', title: '周末早起', a: '去吃早茶', b: '睡到中午', kind: '轻松版' },
-  { id: 'easy-13', title: '电影口味', a: '动作大片', b: '温情治愈', kind: '轻松版' },
-  { id: 'easy-14', title: '天气太热', a: '空调房待着', b: '出去找冷饮', kind: '轻松版' },
-  { id: 'easy-15', title: '运动方式', a: '跑步出汗', b: '散步聊天', kind: '轻松版' },
-  { id: 'easy-16', title: '唱歌场合', a: 'KTV 当麦霸', b: '在家清唱', kind: '轻松版' },
-  { id: 'easy-17', title: '甜咸之争', a: '甜豆腐脑', b: '咸豆腐脑', kind: '轻松版' },
-  { id: 'easy-18', title: '旅行打包', a: '提前三天列清单', b: '前一晚现塞行李箱', kind: '轻松版' },
-  { id: 'easy-19', title: '拍照风格', a: '自然抓拍', b: '摆拍精致', kind: '轻松版' },
-  { id: 'easy-20', title: '零食囤货', a: '薯片可乐', b: '果冻坚果', kind: '轻松版' },
-  { id: 'easy-21', title: '消遣方式', a: '刷剧一整天', b: '打游戏一下午', kind: '轻松版' },
-  { id: 'easy-22', title: '夜宵诱惑', a: '烧烤配啤酒', b: '泡面加个蛋', kind: '轻松版' },
-  { id: 'easy-23', title: '雨天心情', a: '听雨睡觉', b: '踩水出门', kind: '轻松版' },
-  { id: 'easy-24', title: '花钱态度', a: '记账精打细算', b: '开心就好该花就花', kind: '轻松版' },
-  { id: 'easy-25', title: '想养的小动物', a: '小猫', b: '小狗', kind: '轻松版' },
-  { id: 'easy-26', title: '冬天取暖', a: '裹紧小被子', b: '暖手袋不离手', kind: '轻松版' },
-  { id: 'easy-27', title: '游乐园必玩', a: '过山车', b: '旋转木马', kind: '轻松版' },
-  { id: 'easy-28', title: '逛街节奏', a: '一家家慢慢逛', b: '直奔目标买完就走', kind: '轻松版' },
-  { id: 'easy-29', title: '聊天风格', a: '表情包大战', b: '文字走心', kind: '轻松版' },
-  { id: 'easy-30', title: '火锅蘸料', a: '麻酱党', b: '油碟党', kind: '轻松版' },
-  { id: 'easy-31', title: '睡前习惯', a: '刷手机入睡', b: '看几页书', kind: '轻松版' },
-  { id: 'easy-32', title: '周五晚上', a: '早早回家躺平', b: '约朋友聚一场', kind: '轻松版' },
-  { id: 'easy-33', title: '奶茶甜度', a: '全糖快乐', b: '三分糖健康', kind: '轻松版' },
-  { id: 'easy-34', title: '音乐口味', a: '流行金曲', b: '民谣小清新', kind: '轻松版' },
-  { id: 'easy-35', title: '手机壁纸', a: '爱豆或萌宠', b: '风景大片', kind: '轻松版' },
-  { id: 'easy-36', title: '假期充电', a: '宅家补觉', b: '短途周边游', kind: '轻松版' },
-  { id: 'easy-37', title: '餐厅等位', a: '耐心刷手机', b: '换个不排队的', kind: '轻松版' },
-  { id: 'easy-38', title: '衣服风格', a: '基础百搭款', b: '个性设计款', kind: '轻松版' },
-  { id: 'easy-39', title: '减压方式', a: '大吃一顿', b: '大睡一觉', kind: '轻松版' },
-  { id: 'easy-40', title: '电子产品', a: '全屋智能控', b: '够用就好极简派', kind: '轻松版' },
-  { id: 'easy-41', title: '咖啡续命', a: '美式纯苦', b: '拿铁加糖', kind: '轻松版' },
-  { id: 'easy-42', title: '旅行纪念', a: '收集冰箱贴', b: '寄明信片', kind: '轻松版' },
-  { id: 'easy-43', title: '冬季限定', a: '第一口热奶茶', b: '第一顿火锅', kind: '轻松版' },
-  { id: 'easy-44', title: '出门必带', a: '充电宝', b: '小镜子口红', kind: '轻松版' },
-  { id: 'easy-45', title: '家务分工', a: '一起打扫更快', b: '各管一摊更清爽', kind: '轻松版' },
-  { id: 'easy-46', title: '纪念日过法', a: '吃一顿大餐', b: '互送手工礼物', kind: '轻松版' },
-  { id: 'easy-47', title: '春天约会', a: '公园野餐', b: '花海拍照', kind: '轻松版' },
-  { id: 'easy-48', title: '追星态度', a: '疯狂打 call', b: '远远欣赏', kind: '轻松版' },
-  { id: 'easy-49', title: '早餐时间', a: '早起慢慢吃', b: '赖床到最后一刻', kind: '轻松版' },
-  { id: 'easy-50', title: '车上位置', a: '副驾陪聊', b: '后排补觉', kind: '轻松版' },
-  { id: 'easy-51', title: '露营必带', a: '吉他唱歌', b: '吊床放空', kind: '轻松版' },
-  { id: 'easy-52', title: '秋天限定', a: '糖炒栗子', b: '烤红薯', kind: '轻松版' },
-  { id: 'easy-53', title: '一起看演出', a: '演唱会', b: '话剧脱口秀', kind: '轻松版' },
-  { id: 'easy-54', title: '海边度假', a: '晒太阳躺平', b: '下水玩个痛快', kind: '轻松版' },
-  { id: 'easy-55', title: '点外卖决策', a: '常点回购不踩雷', b: '每次都尝新店', kind: '轻松版' },
-  { id: 'easy-56', title: '内存告急', a: '删照片', b: '删 App', kind: '轻松版' },
-  { id: 'easy-57', title: '冬天穿搭', a: '要风度', b: '要温度', kind: '轻松版' },
-  { id: 'easy-58', title: '拼图难度', a: '上千片硬核', b: '五百片休闲', kind: '轻松版' },
-  { id: 'easy-59', title: '意外中奖', a: '当场昭告天下', b: '深藏功与名', kind: '轻松版' },
-  { id: 'easy-60', title: '一起养植物', a: '好养的多肉', b: '有仪式感的开花植物', kind: '轻松版' },
-  { id: 'heart-1', title: '未来生活', a: '一起旅行很多次', b: '一起布置一个家', kind: '走心版' },
-  { id: 'heart-2', title: '难过的时候', a: '想先要一个拥抱', b: '想先听我慢慢说', kind: '走心版' },
-  { id: 'heart-3', title: '被记住的瞬间', a: '第一次见面的细节', b: '某次被照顾的时刻', kind: '走心版' },
-  { id: 'heart-4', title: '表达喜欢', a: '把爱说出来', b: '用行动默默证明', kind: '走心版' },
-  { id: 'heart-5', title: '理想陪伴', a: '每天分享小事', b: '需要时一直在场', kind: '走心版' },
-  { id: 'heart-6', title: '一起变好', a: '互相鼓励挑战', b: '接纳彼此节奏', kind: '走心版' },
-  { id: 'heart-7', title: '关于安全感', a: '及时报备行程', b: '给彼此充分信任', kind: '走心版' },
-  { id: 'heart-8', title: '想一起完成', a: '去看一场日出', b: '记录一本共同相册', kind: '走心版' },
-  { id: 'heart-9', title: '吵架之后', a: '先冷静再谈', b: '当场就说开', kind: '走心版' },
-  { id: 'heart-10', title: '表达爱意', a: '天天说出口', b: '藏在细节里', kind: '走心版' },
-  { id: 'heart-11', title: '对方有压力时', a: '帮忙分担', b: '安静陪伴', kind: '走心版' },
-  { id: 'heart-12', title: '理想周末', a: '完全放空', b: '一起做件小事', kind: '走心版' },
-  { id: 'heart-13', title: '记忆中的味道', a: '家里的菜', b: '约会时的小吃', kind: '走心版' },
-  { id: 'heart-14', title: '未来定居', a: '靠近家人', b: '我们俩说了算', kind: '走心版' },
-  { id: 'heart-15', title: '遇到分歧', a: '各退一步', b: '找到双赢解法', kind: '走心版' },
-  { id: 'heart-16', title: '最被治愈的瞬间', a: '生病被照顾', b: '难过被理解', kind: '走心版' },
-  { id: 'heart-17', title: '仪式感', a: '每个纪念日都过', b: '平常日子也造惊喜', kind: '走心版' },
-  { id: 'heart-18', title: '最珍贵的状态', a: '在你面前做自己', b: '一起玩闹不设防', kind: '走心版' },
-  { id: 'heart-19', title: '爱情里最难的事', a: '说对不起', b: '说真实想法', kind: '走心版' },
-  { id: 'heart-20', title: '相处秘诀', a: '给足空间', b: '保持黏度', kind: '走心版' },
-  { id: 'heart-21', title: '深夜 emo', a: '想找人聊聊', b: '想被抱着不说', kind: '走心版' },
-  { id: 'heart-22', title: '最好的礼物', a: '用心的手作', b: '心愿单里的那件', kind: '走心版' },
-  { id: 'heart-23', title: '心动的瞬间', a: '认真做事的样子', b: '突然回头笑的样子', kind: '走心版' },
-  { id: 'heart-24', title: '关于道歉', a: '先说先赢', b: '说清缘由更重要', kind: '走心版' },
-  { id: 'heart-25', title: '面对彼此梦想', a: '全力托举', b: '提醒量力而行', kind: '走心版' },
-  { id: 'heart-26', title: '老了以后', a: '一起种菜养花', b: '一起旅行看世界', kind: '走心版' },
-  { id: 'heart-27', title: '当下与未来', a: '先过好今天', b: '先定好方向', kind: '走心版' },
-  { id: 'heart-28', title: '安全感来源', a: '秒回消息', b: '言行一致', kind: '走心版' },
-  { id: 'heart-29', title: '最想夸对方', a: '情绪稳定', b: '温柔可靠', kind: '走心版' },
-  { id: 'heart-30', title: '爱的表达', a: '多说肯定的话', b: '多做贴心的事', kind: '走心版' },
-  { id: 'heart-31', title: '遇到低谷', a: '一起扛', b: '允许各自消化', kind: '走心版' },
-  { id: 'heart-32', title: '婚姻观', a: '领证是承诺', b: '日常就是承诺', kind: '走心版' },
-  { id: 'heart-33', title: '异地的考验', a: '每天视频', b: '攒假见面', kind: '走心版' },
-  { id: 'heart-34', title: '更看重', a: '被理解', b: '被尊重', kind: '走心版' },
-  { id: 'heart-35', title: '对过去的自己', a: '说勇敢一点', b: '说别着急', kind: '走心版' },
-  { id: 'heart-36', title: '幸福的定义', a: '平安喜乐', b: '一起成长', kind: '走心版' },
-  { id: 'heart-37', title: '纪念日的惊喜', a: '对方偷偷准备', b: '一起挑选', kind: '走心版' },
-  { id: 'heart-38', title: '争执时最怕', a: '冷暴力', b: '翻旧账', kind: '走心版' },
-  { id: 'heart-39', title: '对未来的期待', a: '平淡细水长流', b: '一起折腾闯荡', kind: '走心版' },
-  { id: 'heart-40', title: '恋爱教会我', a: '控制情绪', b: '换位思考', kind: '走心版' },
-  { id: 'heart-41', title: '被夸开心', a: '夸我有能力', b: '夸我很用心', kind: '走心版' },
-  { id: 'heart-42', title: '两人世界', a: '需要独处时间', b: '时刻想在一起', kind: '走心版' },
-  { id: 'heart-43', title: '最想一起学', a: '一道拿手菜', b: '一门新语言', kind: '走心版' },
-  { id: 'heart-44', title: '秘密分享', a: '毫无保留', b: '各有个的小抽屉', kind: '走心版' },
-  { id: 'heart-45', title: '家庭账本', a: '分开记账', b: '混在一起管', kind: '走心版' },
-  { id: 'heart-46', title: '遇见你之后', a: '更爱笑了', b: '更爱家了', kind: '走心版' },
-  { id: 'heart-47', title: '说走就走', a: '深夜就出发', b: '计划好更安心', kind: '走心版' },
-  { id: 'heart-48', title: '情绪上头时', a: '需要一个拥抱', b: '需要一点空间', kind: '走心版' },
-  { id: 'heart-49', title: '理想的家', a: '温馨小窝', b: '阳光大房子', kind: '走心版' },
-  { id: 'heart-50', title: '心动的开始', a: '相信一见钟情', b: '相信日久生情', kind: '走心版' },
-  { id: 'heart-51', title: '最感动的付出', a: '为我挤出的时间', b: '记住我的小事', kind: '走心版' },
-  { id: 'heart-52', title: '写给未来的信', a: '写给十年后的我们', b: '写给明天的彼此', kind: '走心版' },
-  { id: 'heart-53', title: '爱的保存', a: '照片和vlog', b: '日记和票根', kind: '走心版' },
-  { id: 'heart-54', title: '彼此的底线', a: '坦诚不隐瞒', b: '尊重不越界', kind: '走心版' },
-  { id: 'heart-55', title: '最想感谢你', a: '接住我的坏情绪', b: '陪我变成更好的人', kind: '走心版' },
-  { id: 'heart-56', title: '关于信任', a: '从不需要查证', b: '需要时坦诚相告', kind: '走心版' },
-  { id: 'heart-57', title: '重要的习惯', a: '睡前互道晚安', b: '出门前一个拥抱', kind: '走心版' },
-  { id: 'heart-58', title: '相处中的加分项', a: '记得我随口的话', b: '在我面前不装', kind: '走心版' },
-  { id: 'heart-59', title: '爱情的模样', a: '像朋友一样聊得来', b: '像家人一样离不开', kind: '走心版' },
-  { id: 'heart-60', title: '我们最棒的一天', a: '在一起的第一个日子', b: '一起熬过难关的日子', kind: '走心版' },
-]
 
-export const ALL_QUESTIONS = [...BUILT_IN_QUESTIONS, ...EXTRA_COUPLE_QUESTIONS, ...DEEP_COUPLE_QUESTIONS, ...MILESTONE_QUESTIONS]
-let managedQuestionsCache: Question[] | null = null
 
-const REQUIRED_SLOTS: MealSlot[] = ['breakfast', 'lunch', 'dinner']
 
-const key = (suffix: string, a: string | null, b: string | null) => {
-  const [first, second] = (a || 'none') < (b || 'none') ? [a, b] : [b, a]
-  return `couple-${suffix}-${first}-${second}`
-}
-
-const orderedPair = (a: string, b: string): [string, string] => (a < b ? [a, b] : [b, a])
 
 const dayNumber = () => Math.floor(Date.now() / 86_400_000)
 
@@ -1300,47 +1132,11 @@ function applyBoardRoll(
   }
 }
 
-function readCache<T>(cacheKey: string, fallback: T): T {
-  try {
-    // 私密互动内容只保留在当前标签页会话，避免长期驻留共享设备的 localStorage
-    return JSON.parse(sessionStorage.getItem(cacheKey) ?? '') as T
-  } catch {
-    return fallback
-  }
-}
-
-/** 三餐打卡进度条（情话解锁用） */
-function MealCheck({ label, list }: { label: string; list: Meal[] }) {
-  return (
-    <div className="flex items-center justify-between rounded-xl bg-white px-3 py-2 text-xs">
-      <span className="text-slate-500">{label}</span>
-      <span className="flex gap-1">
-        {REQUIRED_SLOTS.map((slot) => {
-          const ok = list.some((m) => m.slot === slot)
-          return (
-            <span
-              key={slot}
-              className={`rounded-full border px-2 py-0.5 ${
-                ok
-                  ? 'border-emerald-200 bg-emerald-50 text-emerald-600'
-                  : 'border-slate-200 bg-slate-50 text-slate-400'
-              }`}
-            >
-              {SLOT_LABEL[slot]} {ok ? '✓' : '…'}
-            </span>
-          )
-        })}
-      </span>
-    </div>
-  )
-}
-
 export default function CouplePage() {
   const toast = useToast()
   const confirm = useConfirm()
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
-  const noticeQuizId = searchParams.get('quiz')
   const { memberId, memberName, isAdmin, scratchLuck } = useSession()
   const { isEnabled } = useModuleFlags()
   const { canViewTrack } = useLocationSettings()
@@ -1372,7 +1168,6 @@ export default function CouplePage() {
   )
 
   /* ------------------------------ 心愿池 ------------------------------ */
-  const [wishText, setWishText] = useState('')
   const [drawn, setDrawn] = useState<DrawnWish | null>(null)
   const [wishesList, setWishesList] = useState<Wish[]>(() =>
     memberId && friendId ? readCache<Wish[]>(key('wishes', memberId, friendId), []) : []
@@ -1408,33 +1203,13 @@ export default function CouplePage() {
   )
 
   /* ------------------------------ 留言板 ------------------------------ */
-  const [messageText, setMessageText] = useState('')
   const [messages, setMessages] = useState<ChatItem[]>(() => {
     const cached = myId && friendId ? readCache<ChatItem[]>(key('chat', myId, friendId), []) : []
     // 老版本缓存存的是正序（旧的在前），恢复时统一排成倒序
     return [...cached].sort(byCreatedAtDesc)
   })
 
-  /* ------------------------------ 同步抉择 ------------------------------ */
-  const [questionKind, setQuestionKind] = useState<QuestionKind>('轻松版')
-  const [managedQuestions, setManagedQuestions] = useState<Question[] | null>(managedQuestionsCache)
-  /* 深度版题目是否来自服务端题库表（0027 迁移入库），影响 pair 题目配置的过滤口径 */
-  const [deepFromBank, setDeepFromBank] = useState(false)
-  const [pairQuestionIds, setPairQuestionIds] = useState<string[] | null>(null)
-  const [pairQuestionsLoaded, setPairQuestionsLoaded] = useState(false)
-  const [usedQuestionIds, setUsedQuestionIds] = useState<Set<string>>(new Set())
-  const [quiz, setQuiz] = useState<QuizView>({ question: null, myChoice: null, peerChoice: null, revealed: false })
-  const [choiceMode, setChoiceMode] = useState<ChoiceMode>('preset')
-  const [customAnswer, setCustomAnswer] = useState('')
-  const [customTitle, setCustomTitle] = useState('')
-  const [customA, setCustomA] = useState('')
-  const [customB, setCustomB] = useState('')
-  const [customQuestions, setCustomQuestions] = useState<Question[]>(() =>
-    myId && friendId ? readCache<Question[]>(key('questions', myId, friendId), []) : []
-  )
-  const revealedRef = useRef(false)
-  const quizLoadedRef = useRef(false)
-
+  /* ------------------------------ 同步抉择（状态与动作已迁至 features/quiz 的 useQuiz） ------------------------------ */
   /* ------------------------------ 三餐解锁 ------------------------------ */
   /** 爱心树的历史部分（只算到昨天）。今天的那份由当天打卡实时算出，不用等重新拉取 */
   const [loveTreeHistory, setLoveTreeHistory] = useState<LoveTreeHistory>({ streak: 0, water: 0 })
@@ -1451,6 +1226,8 @@ export default function CouplePage() {
       return null
     }
   })
+  const quizVm = useQuiz({ myId, memberId, friendId, activeModule, toast })
+
   /* ------------------------------ 真心话大冒险 ------------------------------ */
   const [truthDraw, setTruthDraw] = useState<{ type: 'truth' | 'dare'; prompt: string } | null>(null)
   const [truthAnswer, setTruthAnswer] = useState('')
@@ -1900,23 +1677,6 @@ export default function CouplePage() {
   const [scratchHistoryPage, setScratchHistoryPage] = useState(0)
   const [messageHistoryPage, setMessageHistoryPage] = useState(0)
 
-  /* 同步抉择总进度：总题库 = 题库全部题目（含轻松版/走心版）+ 双方自定义题；
-     已做 = 历史记录里做过的题（进行中、还没双方答完的那道不计入，保证两边数字一致） */
-  const quizTotalQuestions = useMemo(
-    () => [...(managedQuestions ?? ALL_QUESTIONS), ...customQuestions],
-    [managedQuestions, customQuestions]
-  )
-  /* 自定义题在「被出到」之前不公开：新加的题不计入「已出过」的数量，
-     等这道题真的被出到、双方都看到题面了才算数（抽题本身不受影响）。 */
-  const customRevealedCount = useMemo(
-    () => customQuestions.filter((question) => usedQuestionIds.has(question.id)).length,
-    [customQuestions, usedQuestionIds]
-  )
-  const activeUnrevealedQuizId = quiz.question && !quiz.revealed ? quiz.question.id : null
-  const quizDoneCount = useMemo(
-    () => quizTotalQuestions.filter((question) => usedQuestionIds.has(question.id) && question.id !== activeUnrevealedQuizId).length,
-    [quizTotalQuestions, usedQuestionIds, activeUnrevealedQuizId]
-  )
   /* 真心话可抽题库 = 固定题库 + 「对方出的」自定义题。
      自己出的题只能由对方抽到，所以不计入我自己的可抽题库。 */
   const peerTruthPrompts = useMemo(
@@ -1956,7 +1716,6 @@ export default function CouplePage() {
     [usedTruthPrompts, truthPromptPool]
   )
   const loveMessage = LOVE_MESSAGES[dayNumber() % LOVE_MESSAGES.length]
-  const mealDone = (list: Meal[]) => REQUIRED_SLOTS.filter((s) => list.some((m) => m.slot === s)).length
   const myMealsDone = mealDone(myMeals) === REQUIRED_SLOTS.length
   const loveUnlocked = Boolean(friendId) && myMealsDone && mealDone(peerMeals) === 3
 
@@ -1990,13 +1749,8 @@ export default function CouplePage() {
   const treeDormant = isDormantTree(treeStreak, treeWater)
   const loveSeenKey = memberId && friendId ? key('love-seen', memberId, friendId) : ''
 
-  /* ------------------------------ 揭晓动画 ------------------------------ */
-  const [loveReveal, setLoveReveal] = useState(false)
-  /** 情话与爱心树同步解锁后的出现动画（关闭全屏庆祝后播放） */
+  /* ------------------------------ 揭晓动效（不弹全屏彩带，只在卡片内去掉模糊并柔和绽放） ------------------------------ */
   const [unlockBloom, setUnlockBloom] = useState(false)
-  const [quizReveal, setQuizReveal] = useState(false)
-  const [noticeQuiz, setNoticeQuiz] = useState<CoupleQuizHistoryRow | null>(null)
-  const [noticeQuizLoading, setNoticeQuizLoading] = useState(false)
   const lovePrevRef = useRef<boolean | null>(null)
   const loveUnlockedRef = useRef(false)
 
@@ -2014,32 +1768,30 @@ export default function CouplePage() {
     }
   }
 
-  // 双方三餐打卡齐的那一刻同时揭晓：本方打完最后一餐、或对方实时打完，解锁从 false 变 true 时播放；
-  // 同时给两人的铃铛各落一条「情话已解锁」提醒（每天每人只发一次，避免重复打扰）
+  // 双方三餐打卡齐的那一刻：只撤掉情话上的模糊层显出文字，卡片做一次柔和绽放，不再弹全屏彩带。
+  // 同时给两人的铃铛各落一条「情话已解锁」提醒（每天每人只发一次，避免重复打扰）。
   useEffect(() => {
     const prev = lovePrevRef.current
     lovePrevRef.current = loveUnlocked
     loveUnlockedRef.current = loveUnlocked
-    if (prev !== null && loveUnlocked && !prev && loveSeenKey && readCache<string | null>(loveSeenKey, null) !== todayStr()) {
-      setLoveReveal(true)
-      if (memberId && friendId) {
-        void notifyLoveUnlocked([memberId, friendId], memberName || '我', todayStr())
-      }
+    if (prev === null || !loveUnlocked || prev) return
+    let alreadyShown = false
+    try {
+      alreadyShown = Boolean(loveSeenKey) && localStorage.getItem(loveSeenKey) === JSON.stringify(todayStr())
+    } catch {
+      alreadyShown = false
     }
+    if (alreadyShown) return
+    if (loveSeenKey) {
+      try { localStorage.setItem(loveSeenKey, JSON.stringify(todayStr())) } catch { /* 隐私模式忽略 */ }
+    }
+    setUnlockBloom(true)
+    const timer = window.setTimeout(() => setUnlockBloom(false), 1200)
+    if (memberId && friendId) {
+      void notifyLoveUnlocked([memberId, friendId], memberName || '我', todayStr())
+    }
+    return () => window.clearTimeout(timer)
   }, [loveUnlocked, loveSeenKey, memberId, friendId, memberName])
-
-  // 彩带粒子参数固定在一次会话内，避免每次渲染跳动
-  const confettiBits = useMemo(
-    () =>
-      Array.from({ length: 16 }, (_, i) => ({
-        emoji: ['💖', '✨', '🌸', '🎉', '💝', '💕'][i % 6],
-        left: `${4 + Math.random() * 90}%`,
-        delay: `${(Math.random() * 1.4).toFixed(2)}s`,
-        duration: `${(2.2 + Math.random() * 1.8).toFixed(2)}s`,
-        size: `${Math.round(16 + Math.random() * 16)}px`,
-      })),
-    []
-  )
 
   /* ------------------------------ 数据合并工具 ------------------------------ */
 
@@ -2133,7 +1885,7 @@ export default function CouplePage() {
       {
         icon: '❓', title: '文字问答',
         modules: [
-          { id: 'quiz', icon: '💞', title: '同步抉择', detail: `已做 ${gridCounts.quizDone}/${quizTotalQuestions.length} 题` },
+          { id: 'quiz', icon: '💞', title: '同步抉择', detail: `已做 ${gridCounts.quizDone}/${quizVm.quizTotalQuestions.length} 题` },
           { id: 'truth', icon: '🎲', title: '真心话大冒险', detail: `已答 ${gridCounts.truthDone}/${truthPromptPool.length} 题` },
         ],
       },
@@ -2188,7 +1940,7 @@ export default function CouplePage() {
         ],
       },
     ],
-    [loveUnlocked, gridCounts, quizTotalQuestions.length, truthPromptPool.length, weddingDoneCount, weddingTotal, canViewTrack, friendName]
+    [loveUnlocked, gridCounts, quizVm.quizTotalQuestions.length, truthPromptPool.length, weddingDoneCount, weddingTotal, canViewTrack, friendName]
   )
   /** 相册只收这两个人的带图动态；引用稳定，避免子组件重复打网络 */
   const albumFriendIds = useMemo(() => (friendId ? [friendId] : []), [friendId])
@@ -2695,53 +2447,6 @@ export default function CouplePage() {
     if (loveUnlocked && activeModule === 'love') void loadLoveTreeOnce()
   }, [loveUnlocked, activeModule, loadLoveTreeOnce])
 
-  /** 应用远端同步抉择会话：双方永远基于同一行数据作答 */
-  const applyQuizRow = useCallback(
-    (row: CoupleQuizRow | null) => {
-      if (!row) return
-      if (memberId && friendId) {
-        const [a, b] = orderedPair(memberId, friendId)
-        if (row.member_a !== a || row.member_b !== b) return
-      }
-      const q = (row.question ?? null) as Question | null
-      if (!q) return
-      if (q.kind === '自定义') {
-        // 对方出的自定义题也进本地题库，之后谁都能换到这道题
-        setCustomQuestions((prev) => (prev.some((x) => x.id === q.id) ? prev : [...prev, q]))
-      }
-      if (managedQuestions && q.kind !== '自定义' && !managedQuestions.some((question) => question.id === q.id)) {
-        setManagedQuestions((previous) => {
-          const next = [...(previous ?? []), q]
-          managedQuestionsCache = next
-          return next
-        })
-      }
-      setQuestionKind(q.kind)
-      const mine = row.member_a === memberId ? row.choice_a : row.choice_b
-      const theirs = row.member_a === memberId ? row.choice_b : row.choice_a
-      const nowRevealed = row.status === 'revealed'
-      setQuiz({ question: q, myChoice: mine, peerChoice: theirs, revealed: nowRevealed })
-      setChoiceMode(mine && mine !== q.a && mine !== q.b ? 'custom' : 'preset')
-      setCustomAnswer(mine && mine !== q.a && mine !== q.b ? mine : '')
-      if (!quizLoadedRef.current) {
-        quizLoadedRef.current = true
-      } else if (nowRevealed && !revealedRef.current) {
-        setQuizReveal(true)
-        toast.show('双方都选好啦，默契揭晓 🎉')
-      }
-      revealedRef.current = nowRevealed
-    },
-    [memberId, friendId, toast]
-  )
-
-  const reloadQuiz = useCallback(async () => {
-    if (!memberId || !friendId) return
-    try {
-      applyQuizRow(await fetchCoupleQuiz(memberId, friendId))
-    } catch (error) {
-      console.warn('加载同步抉择失败', error)
-    }
-  }, [memberId, friendId, applyQuizRow])
 
   /** 回放互动事件：恢复最近一次抽签结果；离线错过的给对方补弹一次 */
   const reloadEvents = useCallback(async () => {
@@ -2805,7 +2510,7 @@ export default function CouplePage() {
     const m = activeModuleRef.current
     if (m === 'wish') throttled('wishes', reloadWishes)
     else if (m === 'chat') throttled('messages', reloadMessages)
-    else if (m === 'quiz') throttled('quiz', reloadQuiz)
+    else if (m === 'quiz') throttled('quiz', quizVm.reloadQuiz)
     else if (m === 'truth') throttled('truth', reloadTruthHistory)
     else if (m === 'board') {
       // 回合制对局：强制刷新 + 短 TTL（服务端状态是权威的，覆盖本地不会丢操作）
@@ -2846,7 +2551,7 @@ export default function CouplePage() {
     }
     // 停在入口页：只刷新卡片计数（4 个 count 请求，正文一概不下载）
     else throttled('gridCounts', reloadGridCounts)
-  }, [reloadWishes, reloadMessages, reloadQuiz, reloadTruthHistory, reloadBoard, reloadBoardHistory, reloadMines, reloadMinesHistory, reloadWufu, reloadWufuHistory, reloadGomoku, reloadGomokuHistory, reloadWatermelon, reloadWatermelonLogs, reloadDice, reloadDiceHistory, reloadCountdown, reloadScratch, reloadWedding, reloadMeals, loadLoveTreeOnce, reloadGridCounts])
+  }, [reloadWishes, reloadMessages, quizVm.reloadQuiz, reloadTruthHistory, reloadBoard, reloadBoardHistory, reloadMines, reloadMinesHistory, reloadWufu, reloadWufuHistory, reloadGomoku, reloadGomokuHistory, reloadWatermelon, reloadWatermelonLogs, reloadDice, reloadDiceHistory, reloadCountdown, reloadScratch, reloadWedding, reloadMeals, loadLoveTreeOnce, reloadGridCounts])
 
   /* 切到某个模块时立即拉一次；棋局类（飞行棋/扫雷/摆方）走各自动作里的缓存，
      只在本地还没有该模块数据时补拉一次，来回切 Tab 不再重复打网络 */
@@ -2860,7 +2565,7 @@ export default function CouplePage() {
       setMessageHistoryPage(0)
       void reloadMessages()
     }
-    else if (m === 'quiz') void reloadQuiz()
+    else if (m === 'quiz') void quizVm.reloadQuiz()
     else if (m === 'truth') void reloadTruthHistory()
     else if (m === 'board') {
       void reloadBoard(boardLoaded ? undefined : true)
@@ -2892,14 +2597,14 @@ export default function CouplePage() {
       void reloadMeals()
       if (loveUnlockedRef.current) void loadLoveTreeOnce()
     }
-  }, [activeModule, ready, reloadWishes, reloadMessages, reloadQuiz, reloadTruthHistory, reloadBoard, reloadBoardHistory, reloadMines, reloadMinesHistory, reloadWufu, reloadWufuHistory, reloadGomoku, reloadGomokuHistory, reloadWatermelon, reloadWatermelonLogs, reloadDice, reloadDiceHistory, reloadCountdown, runScratchGateCheck, reloadWedding, reloadMeals, loadLoveTreeOnce, boardLoaded, minesLoaded, wufuLoaded, gomokuLoaded, diceLoaded, countdownLoaded, scratchLoaded, weddingLoaded])
+  }, [activeModule, ready, reloadWishes, reloadMessages, quizVm.reloadQuiz, reloadTruthHistory, reloadBoard, reloadBoardHistory, reloadMines, reloadMinesHistory, reloadWufu, reloadWufuHistory, reloadGomoku, reloadGomokuHistory, reloadWatermelon, reloadWatermelonLogs, reloadDice, reloadDiceHistory, reloadCountdown, runScratchGateCheck, reloadWedding, reloadMeals, loadLoveTreeOnce, boardLoaded, minesLoaded, wufuLoaded, gomokuLoaded, diceLoaded, countdownLoaded, scratchLoaded, weddingLoaded])
 
   useRealtime(
     channelKey,
     [
       { table: 'couple_wishes', on: () => void reloadWishes() },
       { table: 'couple_events', event: 'INSERT', on: (p) => onEventRow(p.new as CoupleEventRow) },
-      { table: 'couple_quiz', on: (p) => applyQuizRow(p.new as CoupleQuizRow) },
+      { table: 'couple_quiz', on: (p) => quizVm.applyQuizRow(p.new as CoupleQuizRow) },
       // 真心话大冒险：对方抽题 / 提交答案后，双方记录列表即时刷新
       { table: 'couple_truth_dare', event: 'INSERT', on: () => void reloadTruthHistory() },
       { table: 'couple_truth_prompts', event: 'INSERT', on: () => void reloadTruthHistory() },
@@ -2955,7 +2660,7 @@ export default function CouplePage() {
           const n = p.new as { recipient?: string; type?: string }
           if (!memberId || !n || n.recipient !== memberId) return
           if (n.type === 'truth') void reloadTruthHistory()
-          else if (n.type === 'quiz') void reloadQuiz()
+          else if (n.type === 'quiz') void quizVm.reloadQuiz()
           // 回合制游戏：铃铛实时通道可靠，收到「轮到你了 / 新一局」类通知时立刻强刷对应对局，
           // 弥补 realtime 业务表事件偶发丢失
           else if (n.type === 'gomoku') void reloadGomoku(true)
@@ -3032,7 +2737,7 @@ export default function CouplePage() {
       setMessageHistoryPage(0)
       void reloadMessages()
     } else if (activeModuleRef.current === 'quiz') {
-      void reloadQuiz()
+      void quizVm.reloadQuiz()
     } else if (activeModuleRef.current === 'truth') {
       void reloadTruthHistory()
     } else if (activeModuleRef.current === 'love') {
@@ -3046,7 +2751,7 @@ export default function CouplePage() {
       // 心愿 / 留言 / 答题 / 真心话的正文留到真正打开那个模块时再下载
       void reloadGridCounts()
     }
-  }, [ready, reloadGridCounts, reloadWishes, reloadMessages, reloadQuiz, reloadEvents, reloadMeals, loadLoveTreeOnce, reloadTruthHistory, reloadWedding, reloadBoard, reloadBoardHistory, reloadMines, reloadMinesHistory, reloadWufu, reloadWufuHistory, reloadGomoku, reloadGomokuHistory, reloadWatermelon, reloadWatermelonLogs, reloadDice, reloadDiceHistory])
+  }, [ready, reloadGridCounts, reloadWishes, reloadMessages, quizVm.reloadQuiz, reloadEvents, reloadMeals, loadLoveTreeOnce, reloadTruthHistory, reloadWedding, reloadBoard, reloadBoardHistory, reloadMines, reloadMinesHistory, reloadWufu, reloadWufuHistory, reloadGomoku, reloadGomokuHistory, reloadWatermelon, reloadWatermelonLogs, reloadDice, reloadDiceHistory])
 
   useEffect(() => {
     try {
@@ -3060,6 +2765,25 @@ export default function CouplePage() {
   // 铃铛通知跳转：/couple?module=truth 直接打开真心话大冒险模块（?quiz= 的揭晓弹窗优先）；
   // 带 &focus=1 时（点击铃铛通知进入）高亮定位到对应模块，提示用户「要看的是这里」
   const [moduleFocus, setModuleFocus] = useState(false)
+  // 薄透传注册表的分发上下文：拆成身份片与备婚片两个 memo，避免无关重渲染
+  const coupleModuleCtx = useMemo<CoupleModuleContext>(
+    () => ({
+      memberId,
+      myId,
+      memberName: memberName || '',
+      friendId,
+      friendName,
+      isAdmin,
+      moduleFocus,
+      weddingState: weddingRow?.state ?? null,
+      weddingTotal,
+      mutateWedding,
+      weddingSaving,
+      albumFriendIds,
+      canViewTrack,
+    }),
+    [memberId, myId, memberName, friendId, friendName, isAdmin, moduleFocus, weddingRow, weddingTotal, mutateWedding, weddingSaving, albumFriendIds, canViewTrack]
+  )
   useEffect(() => {
     const module = searchParams.get('module')
     const quizId = searchParams.get('quiz')
@@ -3109,128 +2833,7 @@ export default function CouplePage() {
     return () => window.clearTimeout(timer)
   }, [moduleFocus])
 
-  useEffect(() => {
-    let active = true
-    // 深度版（是/否题）不参与首次播种：线上题库表可能还没跑 0027 迁移（kind 约束未放开），
-    // 播种失败会拖垮整个题库初始化；深度版改由 0027 迁移入库，或在下方从客户端合并
-    void listCoupleQuizBank(ALL_QUESTIONS.filter((question) => question.kind !== '深度版'))
-      .then((rows) => {
-        if (!active) return
-        const enabledQuestions = rows.filter((row) => row.enabled).map((row) => ({
-          id: row.id,
-          title: row.title,
-          a: row.a,
-          b: row.b,
-          kind: row.kind,
-        }))
-        // 题库表里还没有深度版（未跑迁移）时，从客户端直接并入，保证「深度版」可玩
-        const bankHasDeep = rows.some((row) => row.kind === '深度版')
-        const merged = bankHasDeep ? enabledQuestions : [...enabledQuestions, ...DEEP_COUPLE_QUESTIONS]
-        setDeepFromBank(bankHasDeep)
-        managedQuestionsCache = merged
-        setManagedQuestions(merged)
-      })
-      .catch(() => {
-        if (active) setManagedQuestions(null)
-      })
-    return () => { active = false }
-  }, [])
 
-  // 同步抉择的数据（本题单 + 已做清单）只在进入该模块、或从铃铛深链回看某题时才拉
-  const quizDataNeeded = activeModule === 'quiz' || !!noticeQuizId
-  useEffect(() => {
-    if (!memberId || !friendId) {
-      setUsedQuestionIds(new Set())
-      setPairQuestionIds(null)
-      setPairQuestionsLoaded(true)
-      return
-    }
-    if (!quizDataNeeded) return
-    let active = true
-    void listCoupleQuizPairQuestions(memberId, friendId)
-      .then((rows) => {
-        if (!active) return
-        setPairQuestionIds(rows.length ? rows[0].question_ids : null)
-        setPairQuestionsLoaded(true)
-      })
-      .catch(() => {
-        if (!active) return
-        setPairQuestionIds(null)
-        setPairQuestionsLoaded(true)
-      })
-    return () => { active = false }
-  }, [memberId, friendId, quizDataNeeded])
-
-  // 已做题目清单：只取 question_id 一列（以前把整条答题记录含题面与双方答案全下载）
-  useEffect(() => {
-    if (!memberId || !friendId) {
-      setUsedQuestionIds(new Set())
-      return
-    }
-    if (!quizDataNeeded) return
-    let active = true
-    void listCoupleQuizUsedIds(memberId, friendId)
-      .then((ids) => {
-        if (active) setUsedQuestionIds(new Set(ids))
-      })
-      .catch((error) => console.warn('加载已做题目失败', error))
-    return () => { active = false }
-  }, [memberId, friendId, quizDataNeeded])
-
-  // 双方都答完（揭晓）的那一刻，把这道题计入「已做」，让进度数字在两边实时 +1
-  useEffect(() => {
-    if (quiz.revealed && quiz.question) {
-      const id = quiz.question.id
-      setUsedQuestionIds((prev) => (prev.has(id) ? prev : new Set(prev).add(id)))
-    }
-  }, [quiz.revealed, quiz.question])
-
-  useEffect(() => {
-    if (!noticeQuizId || !memberId || !friendId) {
-      setNoticeQuiz(null)
-      return
-    }
-    let active = true
-    setNoticeQuizLoading(true)
-    void fetchCoupleQuizHistory(noticeQuizId)
-      .then((row) => {
-        if (!active) return
-        const [memberA, memberB] = orderedPair(memberId, friendId)
-        if (!row || row.member_a !== memberA || row.member_b !== memberB) {
-          toast.show('找不到这道题的揭晓记录', 'err')
-          setNoticeQuiz(null)
-          return
-        }
-        setNoticeQuiz(row)
-      })
-      .catch((error) => {
-        if (active) toast.show((error as Error).message, 'err')
-      })
-      .finally(() => {
-        if (active) setNoticeQuizLoading(false)
-      })
-    return () => {
-      active = false
-    }
-  }, [noticeQuizId, memberId, friendId, toast])
-
-  const closeNoticeQuiz = () => {
-    setNoticeQuiz(null)
-    setSearchParams((params) => {
-      params.delete('quiz')
-      return params
-    }, { replace: true })
-  }
-
-  // 自定义题库本地持久化（按互动对象隔离）
-  useEffect(() => {
-    if (!myId || !friendId) return
-    try {
-      sessionStorage.setItem(key('questions', myId, friendId), JSON.stringify(customQuestions))
-    } catch {
-      // 存储失败不影响使用
-    }
-  }, [customQuestions, myId, friendId])
 
   // 飞行棋自定义格子内容池：进入时读取、修改即保存（按互动对象隔离）
   useEffect(() => {
@@ -3250,92 +2853,17 @@ export default function CouplePage() {
 
   /* ------------------------------ 互动操作 ------------------------------ */
 
-  const pickQuestion = async (kind: QuestionKind = questionKind) => {
-    // 一方已作答、另一方还没答完时，题目被锁定，不允许换题/切换分类
-    if (quiz.question && !quiz.revealed) return
-    // 先切分类：点「自定义」要能立刻看到出题表单（哪怕还没有自定义题）
-    setQuestionKind(kind)
-    if (kind === '自定义' && !customQuestions.length) {
-      toast.show('还没有自定义题目，先在下方添加一道吧～')
-      return
-    }
-    if (kind !== '自定义' && (!managedQuestions || !pairQuestionsLoaded)) {
-      return toast.show('题库或情侣题目配置仍在加载，请稍后重试', 'err')
-    }
-    const pool = kind === '自定义'
-      ? customQuestions
-      : (managedQuestions ?? []).filter((question) =>
-          question.kind === kind &&
-          (pairQuestionIds === null ||
-            pairQuestionIds.includes(question.id) ||
-            // 深度版还是客户端合并来的（未入库）时，不受旧的 pair 题目配置限制
-            (question.kind === '深度版' && !deepFromBank))
-        )
-    let usedIds = usedQuestionIds
-    if (memberId && friendId) {
-      try {
-        const history = await listCoupleQuizHistory(memberId, friendId, 5000)
-        usedIds = new Set(history.map((row) => row.question_id))
-        const activeQuiz = await fetchCoupleQuiz(memberId, friendId)
-        if (activeQuiz?.question?.id) usedIds.add(activeQuiz.question.id)
-        if (quiz.question) usedIds.add(quiz.question.id)
-        setUsedQuestionIds(usedIds)
-      } catch {
-        toast.show('无法读取已做题目记录，请稍后重试', 'err')
-        return
-      }
-    }
-    const normalizedUsedTitles = new Set(
-      [...ALL_QUESTIONS, ...customQuestions]
-        .filter((question) => usedIds.has(question.id))
-        .map((question) => question.title.trim().toLocaleLowerCase())
-    )
-    const unused = pool.filter((question) =>
-      !usedIds.has(question.id) && !normalizedUsedTitles.has(question.title.trim().toLocaleLowerCase())
-    )
-    if (!unused.length) {
-      return toast.show(pool.length ? '这个分类的题目都做过啦' : kind === '自定义' ? '还没有自定义题目，先添加一道吧～' : '该分类暂无题目', 'err')
-    }
-    const nextQ = unused[Math.floor(Math.random() * unused.length)]
-    revealedRef.current = false
-    setQuestionKind(kind)
-    setQuiz({ question: nextQ, myChoice: null, peerChoice: null, revealed: false })
-    setUsedQuestionIds((previous) => new Set(previous).add(nextQ.id))
-    setChoiceMode('preset')
-    setCustomAnswer('')
-    if (memberId && friendId) {
-      // 保存题目历史成功后再显示，防止写入失败导致重复出题。
-      try {
-        await resetCoupleQuiz(memberId, friendId, nextQ)
-      } catch (error) {
-        setQuiz({ question: null, myChoice: null, peerChoice: null, revealed: false })
-        setUsedQuestionIds((previous) => {
-          const next = new Set(previous)
-          next.delete(nextQ.id)
-          return next
-        })
-        toast.show((error as Error).message, 'err')
-      }
-    }
-  }
 
-  const addCustomQuestion = () => {
-    const title = customTitle.trim()
-    const a = customA.trim()
-    const b = customB.trim()
-    if (!title || !a || !b) return toast.show('题目和两个选项都要填写哦', 'err')
-    const item: Question = { id: `custom-${Date.now()}`, title, a, b, kind: '自定义' }
-    setCustomQuestions((prev) => [...prev, item])
-    setCustomTitle('')
-    setCustomA('')
-    setCustomB('')
-    toast.show('自定义题目已加入专属题库')
-  }
-
-  const addWish = async () => {
-    const text = wishText.trim()
-    if (!text) return toast.show('先写下一个想让对方完成的小心愿～', 'err')
-    if (!memberId || !friendId) return toast.show('暂未检测到专属好友对象', 'err')
+  const addWish = async (raw: string): Promise<boolean> => {
+    const text = raw.trim()
+    if (!text) {
+      toast.show('先写下一个想让对方完成的小心愿～', 'err')
+      return false
+    }
+    if (!memberId || !friendId) {
+      toast.show('暂未检测到专属好友对象', 'err')
+      return false
+    }
     try {
       const saved = await createCoupleWish({
         ownerId: memberId,
@@ -3345,10 +2873,11 @@ export default function CouplePage() {
         ownerName: memberName || '我',
       })
       mergeWishes([{ id: saved.id, text: saved.text, owner: saved.owner_name }], key('wishes', memberId, friendId))
-      setWishText('')
       toast.show('心愿已放进你们的专属池')
+      return true
     } catch (error) {
       toast.show((error as Error).message, 'err')
+      return false
     }
   }
 
@@ -4952,28 +4481,14 @@ export default function CouplePage() {
     }
   }, [gomokuState, gomokuGame, myGomokuIndex, friendName, toast, activeModule])
 
-  const submitChoice = (val: string) => {
-    const choice = val.trim()
-    if (!quiz.question || quiz.revealed || quiz.myChoice || !choice) return
-    const previousChoice = quiz.myChoice
-    setCustomAnswer(choiceMode === 'custom' ? choice : '')
-    setQuiz((prev) => ({ ...prev, myChoice: choice }))
-    if (memberId && friendId) {
-      void saveCoupleQuizChoice(memberId, friendId, memberId, choice)
-        .then(() => fetchCoupleQuiz(memberId, friendId))
-        .then((row) => applyQuizRow(row))
-        .catch((error: Error) => {
-          setQuiz((prev) => ({ ...prev, myChoice: previousChoice }))
-          if (!previousChoice) setCustomAnswer('')
-          toast.show(error.message, 'err')
-        })
-    }
-  }
 
-  const sendMessage = async () => {
-    const text = messageText.trim()
-    if (!text) return
-    if (!memberId || !friendId) return toast.show('暂未检测到专属好友对象', 'err')
+  const sendMessage = async (raw: string): Promise<boolean> => {
+    const text = raw.trim()
+    if (!text) return false
+    if (!memberId || !friendId) {
+      toast.show('暂未检测到专属好友对象', 'err')
+      return false
+    }
     try {
       const msg = await broadcastCoupleMessage(memberId, friendId, text)
       mergeMessages([msg], key('chat', memberId, friendId))
@@ -4981,9 +4496,10 @@ export default function CouplePage() {
       setMessageHistoryPage(0)
       // 给对方落一条铃铛提醒：对方离线时，回来登录也能从铃铛看到新留言
       void notifyCoupleChatMessage(friendId, memberName || '我', text)
-      setMessageText('')
+      return true
     } catch (error) {
       toast.show((error as Error).message, 'err')
+      return false
     }
   }
 
@@ -7343,706 +6859,74 @@ export default function CouplePage() {
             </section>
           )}
 
-          {/* ✨ 星尘 2048：单机小游戏，进度与最高分存在本机 */}
-          {activeModule === 'star2048' && (
-            <section id="couple-active-module" className={`card space-y-4${moduleFocus ? ' module-focus' : ''}`}>
-              <div>
-                <h3 className="font-semibold">✨ 星尘 2048</h3>
-                <p className="mt-1 text-xs text-slate-400">滑动合并方块，合出 2048 通关，还能继续往大合。</p>
-              </div>
-              <Star2048
-                myId={myId ?? ''}
-                friendId={friendId ?? ''}
-                names={{ [myId ?? '']: memberName, [friendId ?? '']: friendName }}
-              />
-            </section>
-          )}
-
-          {/* 🐾 动物世界消消乐：羊了个羊式多层遮挡三消，单机 */}
-          {activeModule === 'animalmatch' && (
-            <section id="couple-active-module" className={`card space-y-4${moduleFocus ? ' module-focus' : ''}`}>
-              <div>
-                <h3 className="font-semibold">🐾 动物世界消消乐</h3>
-                <p className="mt-1 text-xs text-slate-400">
-                  点没被压住的牌收进 7 个卡槽，同种凑三张就消掉；卡槽塞满即结束。
-                </p>
-              </div>
-              <AnimalMatch
-                myId={myId ?? ''}
-                friendId={friendId ?? ''}
-                names={{ [myId ?? '']: memberName, [friendId ?? '']: friendName }}
-              />
-            </section>
-          )}
-
-          {/* 🍉 合成大西瓜：点击放水果、同款相融合体，单机 */}
-          {activeModule === 'bigwatermelon' && (
-            <section id="couple-active-module" className={`card space-y-4${moduleFocus ? ' module-focus' : ''}`}>
-              <div>
-                <h3 className="font-semibold">🍈 合成大西瓜</h3>
-                <p className="mt-1 text-xs text-slate-400">
-                  点击屏幕放水果，一路合到大西瓜。
-                </p>
-              </div>
-              <WatermelonGame
-                myId={myId ?? ''}
-                friendId={friendId ?? ''}
-                names={{ [myId ?? '']: memberName, [friendId ?? '']: friendName }}
-              />
-            </section>
-          )}
-
-          {/* 💡 关灯挑战：5×5 点灯翻转解谜，纯单机 */}
-          {activeModule === 'lightsout' && (
-            <section id="couple-active-module" className={`card space-y-4${moduleFocus ? ' module-focus' : ''}`}>
-              <div>
-                <h3 className="font-semibold">💡 关灯挑战</h3>
-                <p className="mt-1 text-xs text-slate-400">
-                  点击任意格子，它和上下左右一起翻转亮灭，全部熄灭即胜利。
-                </p>
-              </div>
-              <LightsOut />
-            </section>
-          )}
-
-          {/* 🕳️ 回声洞窟：全黑声波探路，捡光点躲影，纯单机 */}
-          {activeModule === 'echocavern' && (
-            <section id="couple-active-module" className={`card space-y-4${moduleFocus ? ' module-focus' : ''}`}>
-              <div>
-                <h3 className="font-semibold">🕳️ 回声洞窟</h3>
-                <p className="mt-1 text-xs text-slate-400">
-                  白点是你，点击发出声波吸引影；捡齐蓝闪光点过关，别撞到游走的影。
-                </p>
-              </div>
-              <EchoCavern />
-            </section>
-          )}
-
-          {/* 💥 坦克大战：种子随机地图，离线人机 + 情侣同种子竞速 */}
-          {activeModule === 'tankbattle' && (
-            <section id="couple-active-module" className={`card space-y-4${moduleFocus ? ' module-focus' : ''}`}>
-              <div>
-                <h3 className="font-semibold">💥 坦克大战</h3>
-                <p className="mt-1 text-xs text-slate-400">
-                  同一个种子就是同一张地图：离线打人机，联网比谁先清完敌人。
-                </p>
-              </div>
-              <TankBattle myId={myId} friendId={friendId ?? ''} friendName={friendName} myName={memberName || '对方'} />
-            </section>
-          )}
-
-          {/* 🐍 贪食蛇大作战：12 条 AI 蛇混战，冲刺反杀吞身，横屏全屏 */}
-          {activeModule === 'snake' && (
-            <section id="couple-active-module" className={`card space-y-4${moduleFocus ? ' module-focus' : ''}`}>
-              <div>
-                <h3 className="font-semibold">🐍 贪食蛇大作战</h3>
-                <p className="mt-1 text-xs text-slate-400">
-                  冲刺耗长度和能量 · 撞对手反杀吞其一半 · 死亡掉落成食物
-                </p>
-              </div>
-              <SnakeBattle myId={myId} friendId={friendId ?? ''} friendName={friendName} />
-            </section>
-          )}
-
-          {/* 📖 共同回忆：台账与胶囊复用备婚流程的 jsonb + 乐观锁，相册 / 年度回顾走只读聚合 */}
-          {activeModule === 'topics' && (
-            <WeddingTopics
-              state={weddingRow?.state ?? null}
-              mutate={mutateWedding}
-              saving={weddingSaving}
-              memberId={memberId}
-              myName={memberName || '我'}
-              friendName={friendName}
-            />
-          )}
-          {activeModule === 'capsule' && (
-            <TimeCapsuleBoard
-              state={weddingRow?.state ?? null}
-              mutate={mutateWedding}
-              saving={weddingSaving}
-              memberId={memberId}
-              myName={memberName || '我'}
-              friendName={friendName}
-            />
-          )}
-          {activeModule === 'timeline' && (
-            <AlbumTimeline
-              isAdmin={isAdmin}
-              memberId={memberId}
-              friendIds={albumFriendIds}
-              myName={memberName || '我'}
-              friendName={friendName}
-            />
-          )}
-          {activeModule === 'review' && (
-            <YearReviewBoard
-              memberId={memberId}
-              friendId={friendId}
-              myName={memberName || '我'}
-              friendName={friendName}
-              weddingState={weddingRow?.state ?? null}
-              weddingTotal={weddingTotal}
-            />
-          )}
-          {activeModule === 'mealReport' && (
-            <MealReportBoard
-              memberId={memberId}
-              friendId={friendId}
-              myName={memberName || '我'}
-              friendName={friendName}
-            />
-          )}
-          {activeModule === 'goals' && (
-            <CoupleGoals
-              memberId={memberId}
-              friendId={friendId}
-              myName={memberName || '我'}
-              friendName={friendName}
-            />
-          )}
-          {activeModule === 'doodle' && (
-            <DoodleBoard
-              memberId={memberId}
-              friendId={friendId}
-              myName={memberName || '我'}
-              friendName={friendName}
-            />
-          )}
-          {activeModule === 'puzzle' && (
-            <PuzzleBoard memberId={memberId} friendId={friendId} myName={memberName || '我'} friendName={friendName} />
-          )}
-          {activeModule === 'points' && (
-            <PointShop
-              memberId={memberId}
-              friendId={friendId}
-              myName={memberName || '我'}
-              friendName={friendName}
-            />
-          )}
-          {activeModule === 'dishRank' && (
-            <DishRankBoard
-              memberId={memberId}
-              friendId={friendId}
-              myName={memberName || '我'}
-              friendName={friendName}
-            />
-          )}
-          {activeModule === 'locationTrack' && canViewTrack && (
-            <div id="couple-active-module" className={`space-y-4${moduleFocus ? ' module-focus' : ''}`}>
-              <LocationTrackPage embedded partnerName={friendName} />
-            </div>
-          )}
+          {/* 薄透传模块统一走注册表分发：强耦合模块（truth/board/quiz/scratch 等）仍由上方条件块渲染 */}
+          {(() => {
+            const entry = MODULE_COMPONENTS[activeModule as ModuleKey]
+            if (!entry || (entry.enabled && !entry.enabled(coupleModuleCtx))) return null
+            return entry.render(coupleModuleCtx)
+          })()}
           </Suspense>
 
       {activeModule === 'love' && (
-      /* 情话与爱心树同一模块：两人今日三餐全部打卡后同步解锁，未解锁时树完全不渲染 */
-      <section id="couple-active-module" className={`card space-y-3${moduleFocus ? ' module-focus' : ''}`}>
-        <div className="flex min-w-0 items-start justify-between gap-2">
-          <div className="min-w-0 flex-1">
-            <h3 className="break-words font-semibold">💌 情话与爱心树</h3>
-            <p className="text-[11px] text-slate-400">
-              {loveUnlocked ? '今日三餐打卡齐，情话与爱心树已同步解锁' : '🔐 两人完成今日三餐打卡，同步解锁情话与爱心树'}
-            </p>
-          </div>
-          <span
-            className={`chip shrink-0 ${
-              loveUnlocked
-                ? 'border-amber-200 bg-amber-50 text-amber-600'
-                : 'border-slate-200 bg-slate-50 text-slate-400'
-            }`}
-          >
-            {loveUnlocked ? '🔓 已解锁' : '🔒 未解锁'}
-          </span>
-        </div>
-
-        {/* 今日情话：未解锁时高斯模糊，完全看不出文字，不剧透 */}
-        <div
-          className={`rounded-2xl p-5 text-center text-base leading-relaxed ${
-            loveUnlocked
-              ? `bg-gradient-to-r from-rose-50 to-orange-50 text-rose-700${unlockBloom ? ' animate-unlock-bloom' : ''}`
-              : 'relative overflow-hidden bg-slate-50'
-          }`}
-        >
-          <span className={loveUnlocked ? '' : 'love-locked-blur'} aria-hidden={!loveUnlocked}>
-            “{loveMessage}”
-          </span>
-          {!loveUnlocked && (
-            <span className="mt-2 block text-[11px] text-slate-400">完成两人三餐打卡后揭晓这句情话</span>
-          )}
-        </div>
-
-        {!loveUnlocked && (
-          <div className="space-y-2 rounded-2xl bg-slate-50 p-4">
-            <MealCheck label="我的打卡" list={myMeals} />
-            {friendId ? (
-              <MealCheck label={`${friendName}的打卡`} list={peerMeals} />
-            ) : (
-              <p className="text-center text-[11px] text-slate-400">先添加好友，才能一起解锁情话和爱心树哦</p>
-            )}
-            {mealDone(myMeals) < REQUIRED_SLOTS.length ? (
-              <button className="btn-soft w-full" onClick={() => navigate('/meals')}>
-                去完成我的三餐打卡
-              </button>
-            ) : (
-              friendId && (
-                <button
-                  className="btn-soft w-full disabled:cursor-not-allowed disabled:opacity-40"
-                  disabled={mealNudgeCooldown}
-                  onClick={() => void nudgePeerMeals()}
-                >
-                  {mealNudgeCooldown ? '刚刚已经催过啦，稍等一会～' : `💌 催 ${friendName} 去打卡`}
-                </button>
-              )
-            )}
-          </div>
-        )}
-
-        {/* 🌳 爱心树：仅解锁后挂载，不渲染 3D 画布与数据请求，节省资源 */}
-        {loveUnlocked && (
-          <div className={`space-y-3 border-t border-slate-100 pt-3${unlockBloom ? ' animate-unlock-bloom' : ''}`}>
-            <div className="flex min-w-0 items-start justify-between gap-2">
-              <div className="min-w-0 flex-1">
-                <h4 className="break-words font-semibold">🌳 我们的爱心树</h4>
-                <p className="text-[11px] text-slate-400">每天两人都打完三餐，就能给树浇两次水</p>
-              </div>
-              <span className="chip shrink-0 border-rose-200 bg-rose-50 text-rose-600">连续 {treeStreak} 天</span>
-            </div>
-
-            <Suspense fallback={<div className="skeleton h-56 w-full animate-fade rounded-2xl" aria-label="加载中" role="status" />}>
-              <LoveTree
-                streak={treeStreak}
-                water={treeWater}
-                wateredMine={treeWateredMine}
-                wateredPeer={treeWateredPeer}
-                memberId={memberId}
-                friendId={friendId}
-              />
-            </Suspense>
-
-            <div className="space-y-2 rounded-xl bg-slate-50 p-3">
-              <div className="flex items-center justify-between gap-2">
-                <span className="min-w-0 truncate text-sm font-semibold text-slate-700">
-                  {treeStage.emoji} {treeStage.name}
-                </span>
-                <span className="shrink-0 text-[11px] text-slate-400">
-                  {treeNext && treeNextGap !== null ? `再浇 ${treeNextGap} 次水 → ${treeNext.name}` : '已经长到最高阶段'}
-                </span>
-              </div>
-              <div className="h-1.5 overflow-hidden rounded-full bg-white">
-                <div
-                  className="h-full rounded-full bg-gradient-to-r from-rose-400 to-pink-500 transition-all duration-500"
-                  style={{ width: `${Math.round(treeProgress * 100)}%` }}
-                />
-              </div>
-              <p className="text-[11px] leading-relaxed text-slate-400">
-                {treeDormant
-                  ? '连续中断了，叶子掉了一大半 —— 树还在这儿，也已经长这么大了，重新连起来就又会枝繁叶茂。'
-                  : treeStage.hint}
-              </p>
-            </div>
-
-            {/* 今日浇水：两滴水，谁打完三餐谁那滴就亮起来往下落 */}
-            <div className="flex gap-2">
-              {(
-                [
-                  { label: '我', on: treeWateredMine },
-                  { label: friendName || 'TA', on: treeWateredPeer },
-                ] as const
-              ).map(({ label, on }, i) => (
-                <div
-                  key={i}
-                  className={`flex min-w-0 flex-1 items-center justify-center gap-1 rounded-xl px-2 py-2 text-[11px] ${
-                    on ? 'bg-sky-50 text-sky-600' : 'bg-slate-50 text-slate-400'
-                  }`}
-                >
-                  <span className="shrink-0">{on ? '💧' : '🍃'}</span>
-                  <span className="min-w-0 truncate">{label}今日{on ? '已浇水' : '还没浇水'}</span>
-                </div>
-              ))}
-            </div>
-            <p className="text-center text-[11px] text-slate-400">
-              累计浇水 {treeWater} 次 · 树的大小和阶段都按它算，不会因断签倒退
-            </p>
-          </div>
-        )}
-      </section>
+        <LoveModule
+          moduleFocus={moduleFocus}
+          loveUnlocked={loveUnlocked}
+          loveMessage={loveMessage}
+          unlockBloom={unlockBloom}
+          myMeals={myMeals}
+          peerMeals={peerMeals}
+          friendId={friendId}
+          friendName={friendName}
+          mealNudgeCooldown={mealNudgeCooldown}
+          onNudgePeer={() => void nudgePeerMeals()}
+          onGoMeals={() => navigate('/meals')}
+          treeStreak={treeStreak}
+          treeWater={treeWater}
+          treeWateredMine={treeWateredMine}
+          treeWateredPeer={treeWateredPeer}
+          treeStage={treeStage}
+          treeNext={treeNext}
+          treeNextGap={treeNextGap}
+          treeProgress={treeProgress}
+          treeDormant={treeDormant}
+          memberId={memberId}
+        />
       )}
 
-      {activeModule === 'wish' ? <>
-      {/* 秘密心愿池：好友双方共享，抽签结果双方同步 */}
-      <section id="couple-active-module" className={`card space-y-3${moduleFocus ? ' module-focus' : ''}`}>
-        <div className="flex min-w-0 items-start justify-between gap-2">
-          <div className="min-w-0 flex-1">
-            <h3 className="break-words font-semibold">🎁秘密心愿抽签</h3>
-            <p className="text-[11px] text-slate-400">专属心愿池，抽到对方的心愿自己来完成</p>
-          </div>
-          <span className="chip border-brand-200 bg-brand-50 text-brand-600">{wishesList.length} 个❤</span>
-        </div>
-        {drawn && (
-          <div className="animate-pop-in rounded-2xl border border-brand-200 bg-brand-50 p-4 text-center">
-            <div className="text-xs text-brand-500">
-              「{drawn.drawer}」抽中了「{drawn.owner}」的心愿
-            </div>
-            <div className="mt-1 break-words text-lg font-semibold text-brand-700">“{drawn.text}”</div>
-          </div>
-        )}
-        <div className="flex min-w-0 flex-col gap-2 min-[420px]:flex-row">
-          <input
-            className="input min-w-0 flex-1"
-            placeholder="比如：给我捏肩"
-            value={wishText}
-            onChange={(e) => setWishText(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && void addWish()}
-          />
-          <button className="btn-soft shrink-0 px-4" onClick={() => void addWish()}>
-            放入心愿池
-          </button>
-        </div>
-        <button className="btn-primary w-full" onClick={drawWish}>
-          开始抽签
-        </button>
-      </section>
+      {activeModule === 'wish' && (
+        <WishModule
+          moduleFocus={moduleFocus}
+          wishes={wishesList}
+          drawn={drawn}
+          onAddWish={addWish}
+          onDrawWish={drawWish}
+        />
+      )}
 
-      </> : null}
-
-      {activeModule === 'chat' ? <>
-      {/* 甜蜜留言板：入库持久化，双方实时可见 */}
-      <section id="couple-active-module" className={`card space-y-3${moduleFocus ? ' module-focus' : ''}`}>
-        <div className="flex min-w-0 items-start justify-between gap-2">
-          <div className="min-w-0 flex-1">
-            <h3 className="break-words font-semibold">💬甜蜜聊天留言板</h3>
-            <p className="text-[11px] text-slate-400">仅你们双方可见，留言实时同步</p>
-          </div>
-          <button className="text-xs text-brand-600" onClick={clearMessages}>
-            清空
-          </button>
-        </div>
-        <div className="space-y-2 rounded-xl bg-slate-50 p-3">
-          {messages.length === 0 && (
-            <div className="py-5 text-center text-xs text-slate-400">发一句“今天也要开心”吧</div>
-          )}
-          {messages.slice(messageHistoryPage * HISTORY_PAGE_SIZE, (messageHistoryPage + 1) * HISTORY_PAGE_SIZE).map((m) => {
-            const isMine = m.sender_id === myId
-            const name = isMine ? '我' : friendName
-            return (
-              <div
-                key={m.id}
-                className={`flex flex-col ${isMine ? 'items-end' : 'items-start'}`}
-              >
-                <span className="px-1 text-[10px] text-slate-400">
-                  {name} · {new Date(m.created_at).toLocaleString('zh-CN', {
-                    year: 'numeric',
-                    month: '2-digit',
-                    day: '2-digit',
-                    hour: '2-digit',
-                    minute: '2-digit',
-                    second: '2-digit',
-                    hour12: false,
-                  })}
-                </span>
-                <span
-                  className={`max-w-[80%] break-words rounded-2xl px-3 py-2 text-sm ${
-                    isMine ? 'bg-brand-500 text-white' : 'bg-white text-slate-600 shadow-sm'
-                  }`}
-                >
-                  {m.content}
-                </span>
-              </div>
-            )
-          })}
-        </div>
-        <HistoryPager page={messageHistoryPage} total={messages.length} onChange={setMessageHistoryPage} prevLabel="← 更新" nextLabel="更早 →" />
-        <div className="flex min-w-0 flex-col gap-2 min-[420px]:flex-row">
-          <input
-            className="input min-w-0 flex-1"
-            placeholder="如：想你啦 🥰"
-            value={messageText}
-            onChange={(e) => setMessageText(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && void sendMessage()}
-          />
-          <button className="btn-primary shrink-0 px-4" onClick={() => void sendMessage()}>
-            发送
-          </button>
-        </div>
-      </section>
-
-      </> : null}
-
-      {activeModule === 'quiz' ? <>
-      {/* 同步抉择：共享会话保证双方同题，双方作答后动画揭晓 */}
-      <section id="couple-active-module" className={`card space-y-3${moduleFocus ? ' module-focus' : ''}`}>
-        <div>
-          <div className="flex min-w-0 items-start justify-between gap-2">
-            <div className="min-w-0 flex-1">
-              <h3 className="font-semibold">💞同步抉择</h3>
-              <p className="text-[11px] text-slate-400">题目与选择双方实时同步，一起在线玩更配哦</p>
-            </div>
-            <span className="chip shrink-0 border-brand-200 bg-brand-50 text-brand-600">
-              已做 {quizDoneCount}/{quizTotalQuestions.length}
-            </span>
-          </div>
-          {/* 做题进度条：双方每答完一题实时前进 */}
-          <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-100">
-            <div
-              className="h-full rounded-full bg-gradient-to-r from-brand-400 to-rose-400 transition-all duration-500"
-              style={{ width: `${quizTotalQuestions.length ? Math.min(100, (quizDoneCount / quizTotalQuestions.length) * 100) : 0}%` }}
-            />
-          </div>
-        </div>
-        <div className="grid grid-cols-2 gap-2 min-[360px]:grid-cols-4">
-          {(['轻松版', '走心版', '深度版', '自定义'] as QuestionKind[]).map((kind) => (
-            <button
-              key={kind}
-              className={`min-w-0 rounded-xl border px-2 py-2 text-xs ${
-                questionKind === kind ? 'border-brand-400 bg-brand-50 text-brand-600' : 'border-slate-200'
-              } ${quiz.question && !quiz.revealed ? 'cursor-not-allowed opacity-40' : ''}`}
-              disabled={Boolean(quiz.question) && !quiz.revealed}
-              onClick={() => pickQuestion(kind)}
-            >
-              {kind}
-            </button>
-          ))}
-        </div>
-        {quiz.question ? (
-          <>
-            <div className="rounded-2xl bg-orange-50 p-3">
-              <span className="chip border-orange-200 bg-white text-orange-600">{quiz.question.kind}</span>
-              <h4 className="mt-2 break-words font-semibold">{quiz.question.title}</h4>
-            </div>
-            <div className="grid grid-cols-1 gap-2 min-[420px]:grid-cols-3">
-              {(['A', 'B'] as const).map((opt) => {
-                const answer = opt === 'A' ? quiz.question!.a : quiz.question!.b
-                return (
-                  <button
-                    key={opt}
-                    className={`min-w-0 break-words rounded-2xl border p-3 text-left text-sm ${
-                      quiz.myChoice === opt || quiz.myChoice === answer
-                        ? 'border-brand-400 bg-brand-50 text-brand-600'
-                        : 'border-slate-200'
-                    }`}
-                    onClick={() => {
-                      setChoiceMode('preset')
-                      submitChoice(answer)
-                    }}
-                    disabled={quiz.revealed || Boolean(quiz.myChoice)}
-                  >
-                    <span className="mr-1 font-semibold">{opt}</span>
-                    <span>{answer}</span>
-                  </button>
-                )
-              })}
-              <button
-                className={`min-w-0 rounded-2xl border p-3 text-left text-sm ${
-                  choiceMode === 'custom' ? 'border-brand-400 bg-brand-50 text-brand-600' : 'border-slate-200'
-                }`}
-                onClick={() => setChoiceMode('custom')}
-                disabled={quiz.revealed || Boolean(quiz.myChoice)}
-              >
-                <span className="mr-1 font-semibold">C</span>
-                <span>自定义回答</span>
-              </button>
-            </div>
-            {choiceMode === 'custom' && !quiz.revealed && (
-              <div className="flex min-w-0 flex-col gap-2 min-[420px]:flex-row">
-                <input
-                  className="input min-w-0 flex-1"
-                  placeholder="填写你自己的答案"
-                  maxLength={120}
-                  value={customAnswer}
-                  disabled={Boolean(quiz.myChoice)}
-                  onChange={(e) => setCustomAnswer(e.target.value)}
-                  onKeyDown={(e) => e.key === 'Enter' && submitChoice(customAnswer)}
-                />
-                <button
-                  className="btn-primary shrink-0 disabled:cursor-not-allowed disabled:opacity-40"
-                  onClick={() => submitChoice(customAnswer)}
-                  disabled={Boolean(quiz.myChoice) || !customAnswer.trim()}
-                >
-                  提交回答
-                </button>
-              </div>
-            )}
-
-            {quiz.revealed && quiz.myChoice && quiz.peerChoice ? (
-              <div
-                key={`reveal-${quiz.question.id}`}
-                className={`animate-pop-in space-y-1 rounded-2xl border p-4 text-center shadow-sm ${
-                  quiz.myChoice === quiz.peerChoice
-                    ? 'border-rose-200 bg-rose-50 text-rose-700'
-                    : 'border-emerald-200 bg-emerald-50 text-emerald-700'
-                }`}
-              >
-                <div className="animate-heart text-2xl">{quiz.myChoice === quiz.peerChoice ? '💖' : '✨'}</div>
-                <div className={`break-words text-sm font-semibold ${quiz.myChoice === quiz.peerChoice ? 'text-rose-700' : 'text-emerald-700'}`}>
-                  我选了「{choiceLabel(quiz.myChoice, quiz.question)}」
-                </div>
-                <div className={`break-words text-sm ${quiz.myChoice === quiz.peerChoice ? 'text-rose-600' : 'text-emerald-600'}`}>
-                  {friendName} 选了「{choiceLabel(quiz.peerChoice, quiz.question)}」
-                </div>
-                <div className={`text-xs ${quiz.myChoice === quiz.peerChoice ? 'text-rose-500' : 'text-emerald-500'}`}>
-                  {quiz.myChoice === quiz.peerChoice ? '默契满分 💖' : '各有想法也是浪漫 ✨'}
-                </div>
-              </div>
-            ) : quiz.myChoice ? (
-              <p className="text-center text-xs text-brand-600">
-                你已选定，等 {friendName} 提交后同时揭晓 ⏳
-              </p>
-            ) : null}
-
-            <button
-              className="btn-ghost w-full disabled:cursor-not-allowed disabled:opacity-40"
-              disabled={Boolean(quiz.question) && !quiz.revealed}
-              onClick={() => pickQuestion()}
-            >
-              {quiz.question && !quiz.revealed ? '等待对方作答，暂不能换题' : '换一道题'}
-            </button>
-          </>
-        ) : (
-          <button className="btn-primary w-full" onClick={() => pickQuestion()}>
-            开始{questionKind}
-          </button>
-        )}
-        {questionKind === '自定义' && (
-          <div className="space-y-2 rounded-2xl bg-slate-50 p-3">
-            <input
-              className="input"
-              placeholder="题目，比如：下次一起去哪里？"
-              value={customTitle}
-              onChange={(e) => setCustomTitle(e.target.value)}
-            />
-            <div className="grid grid-cols-1 gap-2 min-[420px]:grid-cols-2">
-              <input
-                className="input min-w-0"
-                placeholder="选项 A"
-                maxLength={120}
-                value={customA}
-                onChange={(e) => setCustomA(e.target.value)}
-              />
-              <input
-                className="input min-w-0"
-                placeholder="选项 B"
-                maxLength={120}
-                value={customB}
-                onChange={(e) => setCustomB(e.target.value)}
-              />
-            </div>
-            <button className="btn-soft w-full" onClick={addCustomQuestion}>
-              加入自定义题库
-            </button>
-            <p className="text-center text-[11px] text-slate-400">
-              已出过 {customRevealedCount} 道自定义题{customQuestions.length > customRevealedCount ? ` · ${customQuestions.length - customRevealedCount} 道待揭晓` : ''}
-            </p>
-          </div>
-        )}
-      </section>
-      </> : null}
+      {activeModule === 'chat' && (
+        <ChatModule
+          moduleFocus={moduleFocus}
+          messages={messages}
+          myId={myId}
+          friendName={friendName}
+          historyPage={messageHistoryPage}
+          onHistoryPageChange={setMessageHistoryPage}
+          onSendMessage={sendMessage}
+          onClearMessages={clearMessages}
+        />
+      )}
 
       {activeModule === 'quiz' && (
-        <p className="px-1 text-center text-[11px] leading-relaxed text-slate-400">
-          同步抉择题库共 {ALL_QUESTIONS.length} 道，每道题只会向你们出一次。
-        </p>
+        <QuizModule vm={quizVm} friendName={friendName} moduleFocus={moduleFocus} />
       )}
 
-      {activeModule === 'quiz' && quizReveal && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center overflow-hidden p-6">
-          <div className={`absolute inset-0 ${quiz.myChoice === quiz.peerChoice ? 'bg-gradient-to-br from-rose-400 via-pink-500 to-fuchsia-500' : 'bg-gradient-to-br from-emerald-400 via-teal-500 to-cyan-500'} opacity-95`} />
-          {confettiBits.map((b, i) => (
-            <span key={`quiz-${i}`} className="animate-confetti pointer-events-none absolute -top-6" style={{ left: b.left, animationDelay: b.delay, animationDuration: b.duration, fontSize: b.size }}>
-              {b.emoji}
-            </span>
-          ))}
-          <div className="animate-pop-in relative w-full max-w-sm rounded-3xl bg-white/95 p-7 text-center shadow-2xl">
-            <div className="animate-heart text-5xl">{quiz.myChoice === quiz.peerChoice ? '💖' : '🌿'}</div>
-            <div className={`mt-2 text-xs font-medium tracking-widest ${quiz.myChoice === quiz.peerChoice ? 'text-rose-500' : 'text-emerald-500'}`}>
-              {quiz.myChoice === quiz.peerChoice ? '默契满分，答案一致' : '答案不同，也各有想法'}
-            </div>
-            <p className="mt-4 text-lg font-semibold text-slate-700">同步抉择结果已揭晓</p>
-            <button className="btn-primary mt-5 w-full" onClick={() => setQuizReveal(false)}>查看结果</button>
-          </div>
-        </div>
-      )}
+      {activeModule === 'quiz' && quizVm.quizReveal && <QuizRevealOverlay vm={quizVm} />}
 
-      {activeModule === 'quiz' && noticeQuizId && (noticeQuizLoading || noticeQuiz) && (
-        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-900/50 p-4" onClick={closeNoticeQuiz}>
-          <section className="animate-pop-in max-h-[85vh] w-full max-w-sm overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl" onClick={(event) => event.stopPropagation()}>
-            {noticeQuizLoading ? (
-              <p className="py-8 text-center text-sm text-slate-400">正在加载揭晓结果…</p>
-            ) : noticeQuiz && (
-              <>
-                <div className="text-center text-3xl">{noticeQuiz.matched ? '💖' : '🌿'}</div>
-                <p className={`mt-1 text-center text-xs font-medium ${noticeQuiz.matched ? 'text-rose-500' : 'text-emerald-600'}`}>
-                  {noticeQuiz.matched ? '默契满分，答案一致' : '答案不同，也各有想法'}
-                </p>
-                <h2 className="mt-3 break-words text-center text-base font-semibold text-slate-800">{noticeQuiz.question_title}</h2>
-                <div className="mt-4 space-y-2">
-                  <div className={`break-words rounded-xl p-3 text-sm ${noticeQuiz.matched ? 'bg-rose-50 text-rose-700' : 'bg-emerald-50 text-emerald-700'}`}>
-                    我选了「{choiceLabel(noticeQuiz.member_a === memberId ? noticeQuiz.choice_a : noticeQuiz.choice_b, {
-                      id: noticeQuiz.question_id,
-                      title: noticeQuiz.question_title,
-                      kind: noticeQuiz.question_kind as QuestionKind,
-                      a: noticeQuiz.option_a,
-                      b: noticeQuiz.option_b,
-                    })}」
-                  </div>
-                  <div className={`break-words rounded-xl p-3 text-sm ${noticeQuiz.matched ? 'bg-rose-50 text-rose-700' : 'bg-emerald-50 text-emerald-700'}`}>
-                    {friendName} 选了「{choiceLabel(noticeQuiz.member_a === memberId ? noticeQuiz.choice_b : noticeQuiz.choice_a, {
-                      id: noticeQuiz.question_id,
-                      title: noticeQuiz.question_title,
-                      kind: noticeQuiz.question_kind as QuestionKind,
-                      a: noticeQuiz.option_a,
-                      b: noticeQuiz.option_b,
-                    })}」
-                  </div>
-                </div>
-                <button className="btn-primary mt-5 w-full" onClick={closeNoticeQuiz}>关闭</button>
-              </>
-            )}
-          </section>
-        </div>
-      )}
+      {activeModule === 'quiz' && <NoticeQuizModal vm={quizVm} friendName={friendName} />}
+
       </>
     )}
       </div>
-
-      {/* 情话揭晓动画：双方三餐打卡齐的那一刻同时绽放 */}
-      {activeModule === 'love' && loveReveal && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center overflow-hidden p-6">
-          <div className="absolute inset-0 bg-gradient-to-br from-rose-500 via-pink-500 to-orange-400 opacity-95" />
-          {confettiBits.map((b, i) => (
-            <span
-              key={i}
-              className="animate-confetti pointer-events-none absolute -top-6"
-              style={{ left: b.left, animationDelay: b.delay, animationDuration: b.duration, fontSize: b.size }}
-            >
-              {b.emoji}
-            </span>
-          ))}
-          <div className="animate-pop-in relative w-full max-w-sm rounded-3xl bg-white/95 p-7 text-center shadow-2xl">
-            <div className="animate-heart text-4xl">💌🌳</div>
-            <div className="mt-2 text-xs font-medium tracking-widest text-rose-400">今日情话与爱心树已同步解锁</div>
-            <p className="mt-4 text-lg font-semibold leading-relaxed text-rose-700">“{loveMessage}”</p>
-
-            <button
-              className="btn-primary mt-5 w-full"
-              onClick={() => {
-                if (loveSeenKey) {
-                  try {
-                    localStorage.setItem(loveSeenKey, JSON.stringify(todayStr()))
-                  } catch {
-                    // 存储失败不影响关闭本次动画
-                  }
-                }
-                setLoveReveal(false)
-                // 关闭庆祝后，情话与爱心树同时播放出现动画，强化同步解锁的观感
-                setUnlockBloom(true)
-                window.setTimeout(() => setUnlockBloom(false), 1200)
-              }}
-            >
-              收下这份甜蜜 💖
-            </button>
-          </div>
-        </div>
-      )}
 
       {/* 刮刮乐每日门禁：三餐未完成跳转打卡，已完成先答一道真心话 */}
       <Modal

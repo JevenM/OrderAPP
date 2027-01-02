@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { isModuleNew, markModuleSeen } from './modules'
+import { ALL_MODULE_KEYS, COUPLE_MODULE_KEYS, DINING_MODULE_KEYS, isModuleNew, markModuleSeen } from './modules'
 import { recentModules, touchModule } from './recentModules'
 
 const store = new Map<string, string>()
@@ -44,5 +44,15 @@ describe('模块 NEW 角标与最近使用', () => {
     expect(isModuleNew('goals')).toBe(true)
     markModuleSeen('goals')
     expect(isModuleNew('goals')).toBe(false)
+  })
+})
+
+describe('干饭子模块开关登记', () => {
+  it('四个干饭子标签在总清单中，但不进入互动入口白名单', () => {
+    expect(DINING_MODULE_KEYS).toEqual(['diningOrder', 'diningMeals', 'diningFeed', 'diningOrders'])
+    for (const key of DINING_MODULE_KEYS) {
+      expect(ALL_MODULE_KEYS).toContain(key)
+      expect(COUPLE_MODULE_KEYS).not.toContain(key)
+    }
   })
 })

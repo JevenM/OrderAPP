@@ -1241,3 +1241,61 @@ html.dark {
   --ink: 241 245 249;
   --ink-sub: 148 163 184;
 }
+
+/* ------------------------------ 时光胶囊 · 拟真信纸展开 ------------------------------ */
+.letter-perspective {
+  perspective: 1400px;
+}
+.letter-unfold-paper {
+  transform-origin: top center;
+  will-change: transform, opacity;
+  animation: letter-unfold 0.95s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.letter-ink {
+  animation: letter-ink-in 0.7s ease-out 0.22s both;
+}
+.letter-crease {
+  animation: letter-crease-fade 1.4s ease-out forwards;
+}
+.letter-serif {
+  font-family: 'Songti SC', 'STSong', 'Noto Serif SC', Georgia, 'SimSun', serif;
+}
+@keyframes letter-unfold {
+  0% {
+    transform: rotateX(-84deg) scaleY(0.36);
+    opacity: 0.25;
+    box-shadow: 0 20px 34px -10px rgba(60, 30, 10, 0.35);
+  }
+  38% {
+    transform: rotateX(26deg) scaleY(0.84);
+    opacity: 0.85;
+    box-shadow: 0 16px 30px -10px rgba(60, 30, 10, 0.25);
+  }
+  64% {
+    transform: rotateX(-11deg) scaleY(0.96);
+    opacity: 1;
+  }
+  84% {
+    transform: rotateX(4deg) scaleY(0.99);
+  }
+  100% {
+    transform: rotateX(0deg) scaleY(1);
+    opacity: 1;
+  }
+}
+@keyframes letter-ink-in {
+  0% { opacity: 0.15; }
+  100% { opacity: 1; }
+}
+@keyframes letter-crease-fade {
+  0%, 30% { opacity: 0.85; }
+  100% { opacity: 0.22; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .letter-unfold-paper,
+  .letter-ink,
+  .letter-crease {
+    animation-duration: 0.2s !important;
+    animation-delay: 0s !important;
+  }
+}

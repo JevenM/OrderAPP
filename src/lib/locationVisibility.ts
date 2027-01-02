@@ -14,6 +14,8 @@ export interface PairLocationSettings {
   together_requester: string | null
   together_expires_at: string | null
   together_updated_at: string
+  /** 按需定位信号：查看方请求被查看方立即采一次点的时间戳（迁移 0066） */
+  capture_requested_at?: string | null
 }
 
 /** 邀请 5 分钟内没人接受就自动作废；接受后会话 30 分钟有效 */
@@ -36,7 +38,7 @@ export function partnerOf(pair: readonly [string, string], viewerId: string): st
  * 单向可见判定：member_a 看 member_b 用 a_sees_b，member_b 看 member_a 用 b_sees_a。
  * 默认（没配置 / 第三人）一律不可见，避免误开轨迹。
  */
-export function canViewPartnerTrack(cfg: PairLocationSettings | null, viewerId: string): boolean {
+export function canViewPartnerTrack(cfg: Pick<PairLocationSettings, 'member_a' | 'member_b' | 'a_sees_b' | 'b_sees_a'> | null, viewerId: string): boolean {
   if (!cfg || !viewerId) return false
   if (viewerId === cfg.member_a) return cfg.a_sees_b
   if (viewerId === cfg.member_b) return cfg.b_sees_a
@@ -48,10 +50,31 @@ export function canViewPartnerTrack(cfg: PairLocationSettings | null, viewerId: 
  * 为 false 时「我」无需为轨迹采集获取位置（登录时 / 每小时间歇定位都可跳过），
  * 与「我能否看对方」(canViewPartnerTrack) 方向相反；同在检测不依赖此判定。
  */
-export function canPartnerViewMyTrack(cfg: PairLocationSettings | null, meId: string): boolean {
+export function canPartnerViewMyTrack(cfg: Pick<PairLocationSettings, 'member_a' | 'member_b' | 'a_sees_b' | 'b_sees_a'> | null, meId: string): boolean {
   if (!cfg || !meId) return false
   const partner = partnerOf([cfg.member_a, cfg.member_b], meId)
   return partner ? canViewPartnerTrack(cfg, partner) : false
+}
+
+/**
+ * 登录轨迹自动/按需采集的唯一门控（LoginLocationCapture 使用）：
+ * - 只有「对方被授权查看我的位置」（如 A 可见 B 时，门控只对 B 通过）才允许调用浏览器定位；
+ * - 管理员代看视角、非 her 角色、缺少登录时间或配置串对一律不采。
+ * 与 canViewPartnerTrack（我能否看对方）方向严格相反，两者不可混用。
+ */
+export function shouldCaptureForViewer(deps: {
+  cfg: Pick<PairLocationSettings, 'member_a' | 'member_b' | 'a_sees_b' | 'b_sees_a'> | null
+  meId: string | null
+  partnerId: string | null
+  role: string | null
+  impersonating: boolean
+  loginAt: number | null
+}): boolean {
+  const { cfg, meId, partnerId, role, impersonating, loginAt } = deps
+  if (!cfg || !meId || !partnerId || role !== 'her' || impersonating || !loginAt) return false
+  const [a, b] = meId < partnerId ? [meId, partnerId] : [partnerId, meId]
+  if (cfg.member_a !== a || cfg.member_b !== b) return false
+  return canPartnerViewMyTrack(cfg, meId)
 }
 
 /**

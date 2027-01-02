@@ -14,7 +14,7 @@ type FlagsValue = {
   save: (key: ModuleKey, enabled: boolean, memberId?: string | null) => Promise<void>
   /** 管理员清除某成员的单独配置，回落到全局 */
   clearForMember: (key: ModuleKey, memberId: string) => Promise<void>
-  reload: () => Promise<void>
+  reload: (force?: boolean) => Promise<void>
 }
 
 const FlagsContext = createContext<FlagsValue>({
@@ -35,9 +35,10 @@ export function ModuleFlagsProvider({ children }: { children: ReactNode }) {
   const [rows, setRows] = useState<ModuleFlagRow[]>([])
   const [loading, setLoading] = useState(true)
 
-  const reload = useCallback(async () => {
+  const reload = useCallback(async (force = false) => {
+    setLoading(true)
     try {
-      setRows(await listModuleFlags())
+      setRows(await listModuleFlags(force))
     } catch {
       // 读不到就按「全部开放」处理，别把整个应用锁死
     } finally {

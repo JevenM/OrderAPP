@@ -3,8 +3,10 @@ import { useQueryClient } from '@tanstack/react-query'
 import { Navigate } from 'react-router-dom'
 import DateField from '../components/DateField'
 import { EmptyState, SkeletonList } from '../components/States'
+import { useToast } from '../components/Toast'
 import VirtualList from '../components/VirtualList'
 import { isAmapKeyConfigured, loadAmap } from '../lib/amap'
+import { requestPartnerLocationCapture } from '../lib/db'
 import { timeCn, todayStr } from '../lib/date'
 import { queryKeys, useLoginLocations } from '../lib/queries'
 import {
@@ -15,6 +17,7 @@ import {
   type TrackRange,
 } from '../lib/loginLocation'
 import { POLL, useRealtime } from '../lib/realtime'
+import { bearingDegrees, distanceMeters, interpolateLatLng } from '../lib/geo'
 import { readDark } from '../lib/themes'
 import { useFriends } from '../store/friends'
 import { useLocationSettings } from '../store/locationSettings'
@@ -35,6 +38,7 @@ type Props = {
  */
 export default function LocationTrackPage({ embedded = false, partnerName }: Props) {
   const { role, memberId } = useSession()
+  const toast = useToast()
   const { displayName } = useFriends()
   const { pair, partnerId, canViewTrack } = useLocationSettings()
   const keyReady = useMemo(() => isAmapKeyConfigured(), [])
@@ -65,6 +69,31 @@ export default function LocationTrackPage({ embedded = false, partnerName }: Pro
       queryKey: queryKeys.loginLocations(pair, partnerId, localDate),
     })
   }, [queryClient, pair, partnerId, localDate])
+
+  // 「需要定位的时候给 B 定位」：查看方打开本页自动请求一次 B 端补采，也可手动点刷新按钮
+  const [requesting, setRequesting] = useState(false)
+  const lastRequestRef = useRef(0)
+  const askPartnerCapture = useCallback(
+    async (manual: boolean) => {
+      if (!memberId || !partnerId || requesting) return
+      if (!manual && Date.now() - lastRequestRef.current < 30_000) return
+      lastRequestRef.current = Date.now()
+      setRequesting(true)
+      const ok = await requestPartnerLocationCapture(memberId, partnerId)
+      setRequesting(false)
+      if (manual) {
+        toast.show(ok ? `已请 ${name} 更新当前位置，定位完成后会自动出现在地图上` : '刚刚已经刷新过啦，稍等几秒再看')
+      }
+    },
+    [memberId, partnerId, requesting, name, toast]
+  )
+
+  // 进入轨迹页（查看方视角）时自动请对方补采一次；本页自身从不对 A 调用定位
+  useEffect(() => {
+    if (!canViewTrack || !memberId || !partnerId || range === 'all') return
+    void askPartnerCapture(false)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [canViewTrack, memberId, partnerId])
 
   // 与共享 store 的轻提醒分开：这里负责折线本体的实时重绘
   useRealtime(
@@ -113,12 +142,20 @@ export default function LocationTrackPage({ embedded = false, partnerName }: Pro
     if (!track.length) return
     // 高德要求 LngLat(经度, 纬度)，不能传 {lat,lng} 普通对象
     const path = track.map((p) => new AMap.LngLat(p.lng, p.lat))
-    const markers = track.map((p) => new AMap.Marker({
-      position: new AMap.LngLat(p.lng, p.lat),
-      title: range === 'all'
-        ? `${localDateOf(Date.parse(p.at))} ${timeCn(p.at)}`
-        : timeCn(p.at),
-    }))
+    const markers = track.map((p, i) => {
+      // 数字编号与下方「位置点列表」一一对应，用户能直接从 1 → 2 → 3 读出先后
+      const isStart = i === 0
+      const isEnd = i === track.length - 1 && track.length > 1
+      const bg = isStart ? '#10b981' : isEnd ? '#f59e0b' : '#f43f5e'
+      const content = `<div style="width:26px;height:26px;border-radius:50%;background:${bg};color:#fff;font-weight:600;font-size:12px;display:flex;align-items:center;justify-content:center;border:2.5px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.22)">${i + 1}</div>`
+      return new AMap.Marker({
+        position: new AMap.LngLat(p.lng, p.lat),
+        content,
+        anchor: 'center',
+        zIndex: 40,
+        title: `${i + 1}. ${range === 'all' ? `${localDateOf(Date.parse(p.at))} ` : ''}${timeCn(p.at)}`,
+      })
+    })
     // 「至今全部」只给点位，不连线
     if (range === 'all') {
       map.add(markers)
@@ -126,16 +163,37 @@ export default function LocationTrackPage({ embedded = false, partnerName }: Pro
       map.setFitView(markers)
       return
     }
-    // 单日轨迹按时间顺序连线（toTrackPoints 已按 captured_at 升序）
+    // 单日轨迹按 captured_at 时间顺序连线；连线自带 showDir + 段间 SVG 箭头标明前进方向
     if (path.length > 1) {
       const line = new AMap.Polyline({
         path,
         strokeColor: '#f43f5e',
         strokeWeight: 4,
         strokeOpacity: 0.85,
+        showDir: true,
       })
-      map.add([line, ...markers])
-      overlaysRef.current = [line, ...markers]
+      const arrows: AMapOverlay[] = []
+      for (let i = 0; i < track.length - 1; i++) {
+        const a = { lat: path[i].lat, lng: path[i].lng }
+        const b = { lat: path[i + 1].lat, lng: path[i + 1].lng }
+        const deg = bearingDegrees(a, b)
+        const segMeters = distanceMeters({ latitude: a.lat, longitude: a.lng }, { latitude: b.lat, longitude: b.lng })
+        // 普通段中点放一个箭头；超过 300 米的长跳段在前/中/后各放一个，方向仍然一眼能看懂
+        const stops = segMeters > 300 ? [0.25, 0.5, 0.75] : [0.5]
+        for (const t of stops) {
+          const pos = interpolateLatLng(a, b, t)
+          const arrowContent = `<div style="width:22px;height:22px;transform:rotate(${deg.toFixed(1)}deg);display:flex;align-items:center;justify-content:center;filter:drop-shadow(0 1px 2px rgba(0,0,0,.25))"><svg width="22" height="22" viewBox="0 0 22 22"><path d="M11 2 L19 18 L11 13.5 L3 18 Z" fill="#e11d48" stroke="#ffffff" stroke-width="2" stroke-linejoin="round"/></svg></div>`
+          arrows.push(new AMap.Marker({
+            position: new AMap.LngLat(pos.lng, pos.lat),
+            content: arrowContent,
+            anchor: 'center',
+            zIndex: 30,
+            title: '前进方向',
+          }))
+        }
+      }
+      map.add([line, ...arrows, ...markers])
+      overlaysRef.current = [line, ...arrows, ...markers]
       map.setFitView([line])
     } else {
       map.add(markers)
@@ -175,9 +233,21 @@ export default function LocationTrackPage({ embedded = false, partnerName }: Pro
       <section className="card space-y-2">
         <div className="flex items-center justify-between gap-2">
           <h2 className="font-semibold">🗺️ {name} 的位置轨迹</h2>
-          <span className="chip border-brand-200 bg-brand-50 text-brand-600">
-            {loading ? '加载中' : `${points.length} 个位置点`}
-          </span>
+          <div className="flex shrink-0 items-center gap-1.5">
+            {range !== 'all' && (
+              <button
+                type="button"
+                className="btn-ghost px-2 py-1 text-[11px]"
+                disabled={requesting}
+                onClick={() => void askPartnerCapture(true)}
+              >
+                {requesting ? '请求中…' : '📍 刷新 TA 位置'}
+              </button>
+            )}
+            <span className="chip border-brand-200 bg-brand-50 text-brand-600">
+              {loading ? '加载中' : `${points.length} 个位置点`}
+            </span>
+          </div>
         </div>
         <p className="text-xs leading-relaxed text-slate-500">
           {name} 在登录状态下每小时记录一次位置；同一天 50 米内视为同一个点，当天按时间顺序连成轨迹。
@@ -252,15 +322,15 @@ export default function LocationTrackPage({ embedded = false, partnerName }: Pro
               </div>
             )}
           </div>
-          <div className="flex items-center gap-3 text-2xs text-slate-400">
-            <span className="inline-flex items-center gap-1">
-              {range === 'all' ? (
-                <span className="h-2 w-2 rounded-full bg-rose-500" />
-              ) : (
-                <span className="h-0.5 w-4 rounded bg-rose-500" />
-              )}
-              {range === 'all' ? '位置点位' : '当日轨迹'}
-            </span>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-2xs text-slate-400">
+            {range !== 'all' && (
+              <span className="inline-flex items-center gap-1">
+                <span className="h-2.5 w-2.5 rounded-full bg-emerald-500" />起点
+                <span className="h-0.5 w-4 rounded bg-rose-500" />↗ 前进方向
+                <span className="h-2.5 w-2.5 rounded-full bg-amber-500" />最新点
+              </span>
+            )}
+            <span>序号与下方位置点列表一一对应</span>
             <span>精度以浏览器定位为准，仅供参考</span>
           </div>
         </section>

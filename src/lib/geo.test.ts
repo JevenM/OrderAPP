@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { distanceMeters, outOfChina, wgs84ToGcj02 } from './geo'
+import { bearingDegrees, distanceMeters, interpolateLatLng, outOfChina, wgs84ToGcj02 } from './geo'
 
 describe('地理计算', () => {
   it('同点距离为 0，且距离对称', () => {
@@ -25,5 +25,21 @@ describe('地理计算', () => {
     const p = wgs84ToGcj02(39.9042, 116.4074)
     expect(p.lat).toBeCloseTo(39.9056, 3)
     expect(p.lng).toBeCloseTo(116.4136, 3)
+  })
+})
+
+describe('轨迹方向计算', () => {
+  it('方位角：正北 0°、正东 90°、正南 180°、正西 270°', () => {
+    const origin = { lat: 39.9, lng: 116.4 }
+    expect(bearingDegrees(origin, { lat: 40.0, lng: 116.4 })).toBeCloseTo(0, 3)
+    expect(bearingDegrees(origin, { lat: 39.9, lng: 116.5 })).toBeCloseTo(90, 1)
+    expect(bearingDegrees(origin, { lat: 39.8, lng: 116.4 })).toBeCloseTo(180, 3)
+    expect(bearingDegrees(origin, { lat: 39.9, lng: 116.3 })).toBeCloseTo(270, 1)
+  })
+
+  it('中点插值取两点的平均值', () => {
+    const mid = interpolateLatLng({ lat: 39.9, lng: 116.4 }, { lat: 40.1, lng: 116.6 }, 0.5)
+    expect(mid.lat).toBeCloseTo(40.0, 6)
+    expect(mid.lng).toBeCloseTo(116.5, 6)
   })
 })

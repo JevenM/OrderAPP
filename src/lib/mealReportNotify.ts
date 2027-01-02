@@ -26,11 +26,13 @@ export async function pushDueMealReports(input: {
   myName: string
   now?: Date
   kinds?: ReportKind[]
+  /** 模块开关判定：关闭对应模块时不写入铃铛、不发系统通知 */
+  canPush?: (kind: ReportKind) => boolean
 }): Promise<number> {
   const { memberId, friendId, myName } = input
   if (!memberId || !friendId || memberId === friendId) return 0
   const now = input.now ?? new Date()
-  const kinds = input.kinds ?? ALL_KINDS
+  const kinds = (input.kinds ?? ALL_KINDS).filter((kind) => !input.canPush || input.canPush(kind))
   const pair = [memberId, friendId] as const
 
   const hasPushed = (storageKey: string): boolean => {

@@ -62,3 +62,19 @@ export function wgs84ToGcj02(lat: number, lng: number): LatLng {
   dLng = (dLng * 180) / (GCJ_A / sqrtMagic * Math.cos(radLat) * PI)
   return { lat: lat + dLat, lng: lng + dLng }
 }
+
+/** 两点连线方位角（0~360°，正北为 0，顺时针增大），用于地图方向箭头旋转 */
+export function bearingDegrees(from: LatLng, to: LatLng): number {
+  const phi1 = (from.lat * PI) / 180
+  const phi2 = (to.lat * PI) / 180
+  const dLambda = ((to.lng - from.lng) * PI) / 180
+  const y = Math.sin(dLambda) * Math.cos(phi2)
+  const x = Math.cos(phi1) * Math.sin(phi2) - Math.sin(phi1) * Math.cos(phi2) * Math.cos(dLambda)
+  const deg = (Math.atan2(y, x) * 180) / PI
+  return deg >= 0 ? deg : deg + 360
+}
+
+/** 两点之间按 t（0~1）线性插值取坐标，用于在连线中段放置方向箭头 */
+export function interpolateLatLng(from: LatLng, to: LatLng, t: number): LatLng {
+  return { lat: from.lat + (to.lat - from.lat) * t, lng: from.lng + (to.lng - from.lng) * t }
+}

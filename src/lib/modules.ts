@@ -34,6 +34,10 @@ export type ModuleKey =
   | 'doodle'
   | 'puzzle'
   | 'points'
+  | 'diningOrder'
+  | 'diningMeals'
+  | 'diningFeed'
+  | 'diningOrders'
   | 'changelog'
   | 'about'
 
@@ -43,8 +47,8 @@ export interface ModuleDef {
   title: string
   /** 管理页里的说明文案 */
   desc: string
-  /** 分组：情侣日常 / 互动游戏 / 应用入口 */
-  group: 'couple' | 'game' | 'app'
+  /** 分组：情侣日常 / 互动游戏 / 干饭子模块 / 应用入口 */
+  group: 'couple' | 'game' | 'dining' | 'app'
   /**
    * 新上线标记：模块是哪个版本新增的就填哪个版本号（如 '1.10.31'）。
    * 入口卡片右上角会显示 NEW 角标，用户打开过该模块后（本设备）不再显示。
@@ -58,6 +62,7 @@ export interface ModuleDef {
  * - CouplePage 的互动入口网格按此顺序渲染，并按管理员开关过滤
  * - AdminModuleFlags 管理页按 group 分组展示
  * - App.tsx 的「更新日志 / 关于我们」入口同样受此开关控制
+ * - DiningPage 的「点菜 / 三餐 / 饭圈 / 订单」四个子标签同样受此开关控制
  */
 export const MODULE_DEFS: ModuleDef[] = [
   { key: 'love', icon: '💌', title: '情话与爱心树', desc: '两人三餐打卡齐后同步解锁今日情话与爱心树', group: 'couple' },
@@ -92,6 +97,10 @@ export const MODULE_DEFS: ModuleDef[] = [
   { key: 'doodle', icon: '🎨', title: '接力画画', desc: '两人轮流各画 3 笔，共同完成一幅画，不用同时在线', group: 'game', newIn: '2.5.0' },
   { key: 'puzzle', icon: '🧩', title: '拼图接力', desc: '轮流点亮一块碎片，12 块拼成一张完整照片', group: 'game', newIn: '2.5.0' },
   { key: 'points', icon: '🏪', title: '爱的积分小卖部', desc: '三餐、订单、留言自动攒分，兑换对方做一件事', group: 'couple', newIn: '2.5.0' },
+  { key: 'diningOrder', icon: '🧾', title: '干饭 · 点菜', desc: '干饭页「点菜」子标签', group: 'dining' },
+  { key: 'diningMeals', icon: '🍚', title: '干饭 · 三餐', desc: '干饭页「三餐」打卡子标签', group: 'dining' },
+  { key: 'diningFeed', icon: '📸', title: '干饭 · 饭圈', desc: '干饭页「饭圈」动态子标签', group: 'dining' },
+  { key: 'diningOrders', icon: '📦', title: '干饭 · 订单', desc: '干饭页「订单」子标签', group: 'dining' },
   { key: 'changelog', icon: '📋', title: '更新日志', desc: '右上角「更多」里的更新日志入口与自动弹窗', group: 'app' },
   { key: 'about', icon: '💕', title: '关于我们', desc: '右上角「更多」里的关于我们页面入口', group: 'app' },
 ]
@@ -99,17 +108,21 @@ export const MODULE_DEFS: ModuleDef[] = [
 export const MODULE_GROUPS: { key: ModuleDef['group']; title: string; hint: string }[] = [
   { key: 'couple', title: '情侣日常', hint: '情话、心愿、留言、备婚与共同回忆' },
   { key: 'game', title: '互动游戏', hint: '飞行棋、扫雷、五子棋等对战小游戏' },
+  { key: 'dining', title: '干饭子模块', hint: '点菜、三餐、饭圈、订单四个子标签' },
   { key: 'app', title: '应用入口', hint: '更新日志、关于我们' },
 ]
 
-/** 情侣互动空间里的模块（CouplePage 用，应用入口类不在其中） */
-export const COUPLE_MODULE_KEYS = MODULE_DEFS.filter((m) => m.group !== 'app').map((m) => m.key)
+/** 情侣互动空间里的模块（CouplePage 用，应用入口与干饭子标签不在其中） */
+export const COUPLE_MODULE_KEYS = MODULE_DEFS.filter((m) => m.group !== 'app' && m.group !== 'dining').map((m) => m.key)
 
 /** 全部可开关模块的 key */
 export const ALL_MODULE_KEYS = MODULE_DEFS.map((m) => m.key)
 
 /** 某个分组下的模块清单 */
 export const modulesOfGroup = (group: ModuleDef['group']): ModuleDef[] => MODULE_DEFS.filter((m) => m.group === group)
+
+/** 干饭页四个子标签对应的开关 key */
+export const DINING_MODULE_KEYS = modulesOfGroup('dining').map((m) => m.key)
 
 export const moduleDef = (key: ModuleKey): ModuleDef =>
   MODULE_DEFS.find((m) => m.key === key) ?? MODULE_DEFS[0]

@@ -28,8 +28,17 @@ export interface AMapNamespace {
     strokeColor?: string
     strokeWeight?: number
     strokeOpacity?: number
+    /** 高德折线自带方向箭头开关（额外再叠自定义箭头标记保证各版本可见） */
+    showDir?: boolean
   }) => AMapOverlay
-  Marker: new (options: { position: AMapLatLng; title?: string }) => AMapOverlay
+  Marker: new (options: {
+    position: AMapLatLng
+    title?: string
+    content?: string | HTMLElement
+    anchor?: string
+    offset?: { x: number; y: number }
+    zIndex?: number
+  }) => AMapOverlay
 }
 
 declare global {

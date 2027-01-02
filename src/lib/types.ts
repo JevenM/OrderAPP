@@ -207,3 +207,6 @@ export const ORDER_STATUS: Record<OrderStatus, { label: string; cls: string }> =
   done: { label: '已完成', cls: 'bg-ok-50 text-ok-600 border-ok-200' },
   cancelled: { label: '已取消', cls: 'bg-slate-100 text-slate-500 border-slate-200' },
 }
+
+/** 甜蜜留言板的一条留言 */
+export type ChatItem = { id: string; sender_id: string; receiver_id: string; content: string; created_at: string }

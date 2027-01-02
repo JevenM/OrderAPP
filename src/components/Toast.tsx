@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 
 type ToastKind = 'ok' | 'err'
 type ToastAction = { label: string; onClick: () => void }
-type ToastValue = { show: (msg: string, kind?: ToastKind, action?: ToastAction) => void }
+export type ToastValue = { show: (msg: string, kind?: ToastKind, action?: ToastAction) => void }
 type ToastItem = { id: number; text: string; kind: ToastKind; action?: ToastAction }
 
 const ToastContext = createContext<ToastValue>({ show: () => {} })
