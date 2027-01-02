@@ -4,6 +4,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import App from './App'
 import ErrorBoundary from './components/ErrorBoundary'
 import './index.css'
+/** 设备级皮肤/深色偏好必须在入口 chunk 求值：themes.ts 顶层会先于首帧写好 --brand-* 与 dark 类 */
+import './lib/themes'
 
 const queryClient = new QueryClient({
   defaultOptions: {

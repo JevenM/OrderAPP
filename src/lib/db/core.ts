@@ -4461,14 +4461,20 @@ export interface ModuleFlagRow {
 /** 读取全部模块开关（表未建时静默返回空数组，前端按「全部开放」回落） */
 export function listModuleFlags(force = false): Promise<ModuleFlagRow[]> {
   if (force) invalidateDedupe('moduleFlags')
-  return deduped('moduleFlags', 8_000, async () => {
-    const { data, error } = await supabase.from('app_module_flags').select('key, member_id, enabled, updated_at')
-    if (error) {
-      if (isMissingTable(error)) return []
-      fail(error, '加载模块开关')
-    }
-    return (data ?? []) as ModuleFlagRow[]
-  })
+  return deduped('moduleFlags', 8_000, () =>
+    withTimeout(
+      (async () => {
+        const { data, error } = await supabase.from('app_module_flags').select('key, member_id, enabled, updated_at')
+        if (error) {
+          if (isMissingTable(error)) return []
+          fail(error, '加载模块开关')
+        }
+        return (data ?? []) as ModuleFlagRow[]
+      })(),
+      8_000,
+      '加载模块开关'
+    )
+  )
 }
 
 /** 写入一个模块开关：memberId 传 null 表示改全局默认（表用偏索引，改走「先更新、没命中再插入」） */

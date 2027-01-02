@@ -156,13 +156,26 @@ function CapsuleBellAutoPush() {
 
 function Shell() {
   const { entered, role, isAdmin } = useSession()
-  const { isEnabled } = useModuleFlags()
+  const { isEnabled, initialized } = useModuleFlags()
 
   if (!entered) {
     return (
       <UnreadProvider enabled={false}>
         <Login />
       </UnreadProvider>
+    )
+  }
+
+  // 首次开关配置到位前不放行受控 UI：避免「空配置 ⇒ 全部开放」造成模块/铃铛/自动推送一闪而过。
+  // 用 initialized 而非 loading（后者会在每次实时/轮询重载时翻转，造成周期骨架闪烁）。
+  // 占位沿用正式页面的居中 app-shell 宽度与内边距，避免加载完成时整页宽度/位置跳动。
+  if (!initialized) {
+    return (
+      <div className="app-shell mx-auto flex min-h-screen max-w-md flex-col bg-brand-50/40 pb-20 pt-[56px]">
+        <main className="flex-1 px-4 py-4">
+          <PageFallback />
+        </main>
+      </div>
     )
   }
 

@@ -107,10 +107,12 @@ export const themeById = (id: string): ThemeDef => THEMES.find((t) => t.id === i
 export function applyTheme(id: string): void {
   const theme = themeById(id)
   const levels = [50, 100, 200, 300, 400, 500, 600, 700]
-  levels.forEach((lv, i) => {
-    const [r, g, b] = theme.vars[i]
-    document.documentElement.style.setProperty(`--brand-${lv}`, `${r} ${g} ${b}`)
-  })
+  if (typeof document !== 'undefined') {
+    levels.forEach((lv, i) => {
+      const [r, g, b] = theme.vars[i]
+      document.documentElement.style.setProperty(`--brand-${lv}`, `${r} ${g} ${b}`)
+    })
+  }
   try {
     localStorage.setItem(THEME_KEY, theme.id)
   } catch {
@@ -134,7 +136,7 @@ export function readDark(): boolean {
 
 /** 切换明暗：给 html 加/去 dark 类（CSS 里 .dark 下覆盖中性色；brand-* 不受影响，换肤照常生效） */
 export function applyDark(on: boolean): void {
-  document.documentElement.classList.toggle('dark', on)
+  if (typeof document !== 'undefined') document.documentElement.classList.toggle('dark', on)
   try {
     localStorage.setItem(DARK_KEY, on ? '1' : '0')
   } catch {

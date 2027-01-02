@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { verifyLogin } from '../lib/db'
-import { clearDedupeCache } from '../lib/net'
+import { clearDedupeCache, invalidateDedupe } from '../lib/net'
 import { supabase } from '../lib/supabase'
 import type { Gender, Role } from '../lib/types'
 
@@ -68,6 +68,8 @@ type SessionState = {
 type SessionValue = {
   role: Role
   entered: boolean
+  /** Auth 身份是否已校验/绑定完成：旧缓存登录态恢复期间为 false，避免提前按空身份读取数据 */
+  authReady: boolean
   isAdmin: boolean
   memberId: string | null
   memberName: string
@@ -159,7 +161,14 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       return null
     }
   })
-
+  // 没有缓存登录态时无需等待；有缓存时等启动 effect 校验/补建 Auth 会话后再放行身份相关读取。
+  const [authReady, setAuthReady] = useState(() => {
+    try {
+      return !localStorage.getItem(KEY)
+    } catch {
+      return true
+    }
+  })
   // 迁移 0052 之后所有请求都要带 Auth JWT，旧登录态如果拿不到会话就会被 RLS 拒绝。
   // 这里只做两件事：读不到会话时退出登录；读取出错（断网 / Storage 被禁）时保持现状，
   // 否则一次瞬时异常就会把人踢回登录页。
@@ -187,6 +196,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         if (bindError) throw bindError
       } catch {
         if (live) setState(null)
+      } finally {
+        if (live) setAuthReady(true)
       }
     })()
     return () => { live = false }
@@ -244,6 +255,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       throw new Error('登录校验失败，请稍后重试')
     }
     setRememberDevice(remember)
+    setAuthReady(true)
+    // 未登录阶段读到的空模块开关缓存必须作废，登录后由 ModuleFlagsProvider 强制重拉
+    invalidateDedupe('moduleFlags')
 
     if (verified.role === 'me') {
       setState({ code: '', role: 'me', memberId: null, memberName: '', memberAvatar: '', loginAt: Date.now(), impersonating: false })
@@ -286,6 +300,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         member_scratch_luck?: string
       } | null
       if (!v?.ok) return false
+      setAuthReady(true)
+      invalidateDedupe('moduleFlags')
       if (v.role === 'me') {
         setState({ code: '', role: 'me', memberId: null, memberName: '', memberAvatar: '', loginAt: Date.now(), impersonating: false })
         return true
@@ -379,6 +395,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     }
     // 清掉请求去重缓存，避免上一位用户的响应在切换账号后被复用
     clearDedupeCache()
+    setAuthReady(true)
     setState(null)
     void (async () => {
       try {
@@ -459,6 +476,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       clearIdleExpired,
       role: state?.role ?? 'her',
       entered: state != null,
+      authReady,
       isAdmin,
       memberId: state?.memberId ?? null,
       memberName: state?.memberName ?? '',
@@ -476,7 +494,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       setMyGender,
       logout,
     }),
-    [state, isAdmin, enter, resume, setViewMember, setMyAvatar, setMyName, setMyGender, logout, idleExpired, clearIdleExpired]  )
+    [state, authReady, isAdmin, enter, resume, setViewMember, setMyAvatar, setMyName, setMyGender, logout, idleExpired, clearIdleExpired]  )
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>
 }
